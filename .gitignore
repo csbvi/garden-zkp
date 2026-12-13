@@ -1,0 +1,11 @@
+/target/
+/.scarb-cache/
+/.snfoundry_cache/
+/snfoundry_cache/
+/.env*
+/accounts*.json
+/keystore*
+/*.pem
+/keys/
+__pycache__/
+.DS_Store
