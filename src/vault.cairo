@@ -436,7 +436,7 @@ pub mod GardenVault {
                 }
                 batch.append(decision);
                 index += 1;
-            };
+            }
             batch.span()
         }
         fn vector(
@@ -475,7 +475,7 @@ pub mod GardenVault {
             for decision in batch {
                 (*decision).serialize(ref reference);
                 scores.append(*decision.root);
-            };
+            }
             // Preserve the empty sentinel and single-score encoding.
             let score_root = match batch.len() {
                 0 => {
@@ -554,7 +554,7 @@ pub mod GardenVault {
             self.daily.write(0);
             for decision in batch {
                 self.settled.write(*decision.day, true);
-            };
+            }
             if !batch.is_empty() {
                 self.head.write(self.head.read() + batch.len().into());
             }

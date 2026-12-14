@@ -197,7 +197,7 @@ fn three_prior_days() -> Test {
         now(offset * DAY);
         approve(t, result(0, 0), true);
         t.vault.catch_up(result(0, 0), array![1].span());
-    };
+    }
     as_user(t, 102);
     t
 }
@@ -304,7 +304,9 @@ fn cutoff_defers_late_decisions_and_catch_up_drains_both() {
     let locked = t.vault.close_statement(out, false);
     let missed = t.vault.close_statement(out, true);
     check_decisions(
-        locked, 41, poseidon_hash_span(array!['PENDING', 0, 4, 41, (7 * DAY + 75599).into()].span()),
+        locked,
+        41,
+        poseidon_hash_span(array!['PENDING', 0, 4, 41, (7 * DAY + 75599).into()].span()),
     );
     approve_hash(t, poseidon_hash_span(locked));
     as_user(t, 102);
