@@ -5,7 +5,7 @@ from secrets import token_bytes, token_hex
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
-from integration.receipts import SIZE, SLOTS, _cipher, decrypt, fold, padded, path, root
+from integration.receipts import SIZE, SLOTS, _cipher, decrypt, fold, path, root
 from integration.records import PROFILE, canonical, digest, opened, record, require, sign
 
 WIDTH = SIZE + 60
@@ -71,19 +71,27 @@ class Archive:
         require(len({identity(k) for k in trusted}) == PROFILE['archive']['replicas'])
         require(set(entries) == set(enrolled) and 0 < len(entries) <= SLOTS)
         require(len({identity(k) for k in enrolled.values()}) == len(enrolled))
+        require(all(type(who) is int and 1 <= who <= SLOTS for who in entries))
         recipients = enrolled if recipients is None else recipients
-        notes = {who: dict(who=who, recipient=identity(enrolled[who]), salt=token_hex(32),
-                           contents=contents) for who, contents in entries.items()}
-        leaves = padded({who-1: digest('entitlement', note) for who, note in notes.items()})
+        require(set(recipients) == set(enrolled))
+        # Every slot gets an ephemeral sender, a padded payload and a real
+        # ciphertext. A spare recipient is generated at every position. Only
+        # enrolled recipients retain the corresponding decryption key.
+        slots = range(1, SLOTS+1)
+        keys = {who: enrolled.get(who, X25519PrivateKey.generate().public_key()) for who in slots}
+        notes = [dict(who=who, recipient=identity(keys[who]), salt=token_hex(32),
+                      contents=entries.get(who, {})) for who in slots]
+        leaves = [digest('entitlement', note) for note in notes]
         tree = root(leaves)
         aad = associated(core, tree)
-        rows = [token_bytes(WIDTH) for _ in range(SLOTS)]
-        for who, note in notes.items():
+        rows = []
+        for who, note in enumerate(notes, 1):
             sender = X25519PrivateKey.generate()
             nonce = token_bytes(12)
             package = dict(note, path=path(leaves, who-1))
-            rows[who-1] = seal(sender, nonce, recipients[who], package, aad)
-            require(rows[who-1] == seal(sender, nonce, enrolled[who], package, aad))
+            row = seal(sender, nonce, recipients.get(who, keys[who]), package, aad)
+            require(row == seal(sender, nonce, keys[who], package, aad))
+            rows.append(row)
         blob = b''.join(rows)
         result = cls(core, tree, digest('archive', [core, tree, blob.hex()]),
                      tuple(trusted))

@@ -44,6 +44,7 @@ The [joint proof and exit run](../scripts/rehearsal.py) uses the same entry stat
 
 | Check | Local evidence | Remaining requirement |
 | --- | --- | --- |
+| P01 | [Padding checks](test_padding.py) exercise one, three and eight recipients, fixed-length encrypted slots and new ephemeral headers. The payment leg still exposes a grant commitment. | Repeated blinded observations, access patterns, timing and boundary linkage |
 | P04 | [Envelope](../scripts/test_envelope.py), [signed receipt](../integration/test_integration.py), [proof](../proof/test_entry.py) and [verifier substitution](../tests/vault.cairo) checks | All production relations, including authorization and verifiable encryption |
 | P05 | Vault custody, refund, ticket and successor availability failures roll back in Foundry | Same proofs, token and authorizations on one approved instance |
 | P06–07 | [Recovery tests](../recovery/test_recovery.py) reject revoked keys and stale rights, restore unseen notes and exercise late scores and share loss | Confidential successor computation, independent replacement, retrieval and long-term retention |
