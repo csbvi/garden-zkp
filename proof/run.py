@@ -1,0 +1,233 @@
+"""Single-host REP3 experiment. All keys and witnesses are disposable."""
+
+import ipaddress
+import json
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess
+from tempfile import TemporaryDirectory
+from time import monotonic
+
+from cryptography import x509
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives import hashes, serialization
+
+from integration.reader import inspect, member
+from integration.records import DAY, digest, require
+from recovery.archive import restore
+from recovery.fixture import rehearse
+from scripts.envelope import limbs
+
+HERE = Path(__file__).resolve().parent
+COMMON = ["--curve", "BN254", "--protocol", "REP3"]
+
+
+def sources(fixture):
+    """Check the linked local artifacts before projecting separate source inputs."""
+    record = fixture.public["statement"]
+    seen = inspect(fixture.public, fixture.anchor, fixture.observers, 3*DAY)
+    outcome = member(fixture, seen)
+    require(outcome["accepted"] and outcome["cash_after"] == 0)
+    require(fixture.archive.digest == int(record["archive_digest"]))
+    require(fixture.archive.root == int(record["recovery_root"]))
+    holder = restore(fixture.archive, fixture.replicas, fixture.view)
+    require(holder["entry"] == digest("state", outcome))
+    require(holder["rights"][0]["amount"] == outcome["principal"])
+    require(holder["rights"][0]["kind"] == "lp")
+    require([offer["body"]["fee"] for offer in fixture.offers] == [1500, 800])
+    mask = [int(slot == fixture.index) for slot in range(8)]
+    order = dict(mask=mask, accepted=mask[:], entrySalt=secrets.randbits(192),
+                 gross=[bit * fixture.intent["body"]["amount"] for bit in mask],
+                 charge=outcome["fee"], net=outcome["principal"])
+    opening = dict(holders=[], grant=[], openingSalt=secrets.randbits(192))
+    for i in (1, 2):
+        position, award = restore(fixture.archive, fixture.replicas, fixture.other_views[i])["rights"]
+        require(position["kind"] == "lp" and award["kind"] == "grant")
+        require(award["source"] == "fee" and award["duration"] == 406 and award["start"] == 3*DAY)
+        opening["holders"].append(position["amount"])
+        opening["grant"].append(award["amount"])
+    return limbs(record), opening, order
+
+
+def decimal(data):
+    return {k: list(map(str, v)) if isinstance(v, list) else str(v) for k, v in data.items()}
+
+
+def execute(work, *argv, data=None, reject=False, timeout=240):
+    # A worker may include a witness fragment in diagnostics. Do not forward it.
+    process = subprocess.run(argv, cwd=work, input=data, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, timeout=timeout)
+    if (process.returncode == 0) == reject:
+        raise RuntimeError(f"{Path(argv[0]).name} {argv[1]} unexpected status {process.returncode}")
+    return process.stdout.decode()
+
+
+def compile_entry(work, words, opening, order, modules):
+    def commit(source):
+        data = json.dumps(dict(words=list(map(str, words)), input=decimal(source))).encode()
+        out = execute(work, "node", HERE / "source.cjs", modules, data=data)
+        return list(map(int, out.split()))
+
+    previous, result = commit(opening)
+    entry, = commit(order)
+    main = f"component main {{public [publicWords]}} = Close({previous},{entry},{result});"
+    (work / "close.circom").write_text((HERE / "close.circom").read_text() + main + "\n")
+    for lib in ("poseidon.circom", "poseidon_constants.circom"):
+        shutil.copyfile(modules / "circomlib/circuits" / lib, work / lib)
+    execute(work, "circom2", "close.circom", "--r1cs", "--sym", "--O2", "--wasm")
+    return sha256((work / "close.r1cs").read_bytes()).hexdigest()
+
+
+def setup(work):
+    def entropy():
+        return secrets.token_hex(32).encode() + b"\n"
+
+    execute(work, "snarkjs", "powersoftau", "new", "bn128", "12", "zero.ptau")
+    execute(work, "snarkjs", "powersoftau", "contribute", "zero.ptau", "one.ptau", data=entropy())
+    execute(work, "snarkjs", "powersoftau", "prepare", "phase2", "one.ptau", "p2.ptau", timeout=600)
+    execute(work, "snarkjs", "groth16", "setup", "close.r1cs", "p2.ptau", "pre.zkey")
+    execute(work, "snarkjs", "zkey", "contribute", "pre.zkey", "close.zkey", data=entropy())
+    execute(work, "snarkjs", "zkey", "export", "verificationkey", "close.zkey", "vk.json")
+    return sha256((work / "vk.json").read_bytes()).hexdigest()
+
+
+def network(work):
+    listeners = [socket.socket() for _ in range(3)]
+    try:
+        for sock in listeners:
+            sock.bind(("127.0.0.1", 0))
+        ports = [sock.getsockname()[1] for sock in listeners]
+    finally:
+        for sock in listeners:
+            sock.close()
+    for i in range(3):
+        key = ec.generate_private_key(ec.SECP256R1())
+        now = datetime.now(timezone.utc)
+        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "localhost")])
+        ip = x509.IPAddress(ipaddress.ip_address("127.0.0.1"))
+        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+                .public_key(key.public_key()).serial_number(x509.random_serial_number())
+                .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(hours=1))
+                .add_extension(x509.SubjectAlternativeName([ip, x509.DNSName("localhost")]), False)
+                .sign(key, hashes.SHA256()))
+        der = serialization.Encoding.DER
+        (work / f"key{i}.der").write_bytes(key.private_bytes(
+            der, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+        (work / f"cert{i}.der").write_bytes(cert.public_bytes(der))
+        own = f'[network]\nmy_id={i}\nbind_addr="127.0.0.1:{ports[i]}"\nkey_path="key{i}.der"\n'
+        peers = ''.join(f'[[network.parties]]\nid={j}\ndns_name="127.0.0.1:{ports[j]}"\n'
+                        f'cert_path="cert{j}.der"\n' for j in range(3))
+        (work / f"party{i}.toml").write_text(own + peers)
+
+
+def share(work, words, name, source):
+    path = work / (name + ".json")
+    path.write_text(json.dumps(decimal(dict(source, publicWords=words))))
+    try:
+        execute(work, "co-circom", "split-input", "--input", path.name, "--out-dir", ".",
+                "--circuit", "close.circom", *COMMON)
+    finally:
+        path.unlink()
+
+
+def merge(work):
+    def combine(i, second, reject=False):
+        execute(work, "co-circom", "merge-input-shares", "--inputs", f"opening.json.{i}.shared",
+                "--inputs", second, "--circuit", "close.circom", "--out", f"in{i}", *COMMON,
+                reject=reject)
+
+    # Stop at share ingestion on loss or truncation. No aborted proof is published.
+    (work / "truncated").write_bytes((work / "order.json.0.shared").read_bytes()[:3])
+    for bad in ("withheld", "truncated"):
+        combine(0, bad, reject=True)
+        require(not (work / "in0").exists())
+    for i in range(3):
+        combine(i, f"order.json.{i}.shared")
+
+
+def three(work, command):
+    jobs = []
+    try:
+        for i in range(3):
+            jobs.append(subprocess.Popen(["co-circom", *command(i), "--config", f"party{i}.toml",
+                                          *COMMON], cwd=work, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL))
+        for job in jobs:
+            if job.wait(timeout=240):
+                raise RuntimeError(f"{command(0)[0]} party failed")
+    finally:
+        for job in jobs:
+            if job.poll() is None:
+                job.kill()
+                job.wait()
+
+
+def collaborate(work, words, opening, order):
+    share(work, words, "opening", opening)
+    share(work, words, "order", order)
+    merge(work)
+    network(work)
+    three(work, lambda i: ["generate-witness", "--input", f"in{i}", "--out", f"w{i}",
+                           "--circuit", "close.circom", "-O2"])
+    three(work, lambda i: ["generate-proof", "groth16", "--witness", f"w{i}", "--out",
+                           f"proof{i}.json", "--zkey", "close.zkey", "--public-input",
+                           f"public{i}.json"])
+    for i in range(3):
+        require(json.loads((work / f"public{i}.json").read_text()) == list(map(str, words)))
+        result = execute(work, "snarkjs", "groth16", "verify", "vk.json",
+                         f"public{i}.json", f"proof{i}.json")
+        require("OK!" in result)
+
+
+def cairo(work, words):
+    execute(work, "garaga", "gen", "--system", "groth16", "--vk", "vk.json",
+            "--project-name", "local_entry")
+    verifier = work / "local_entry"
+    tests = verifier / "tests"
+    manifest = verifier / "Scarb.toml"
+    tag = 'tag = "v2.0.0"'
+    release = 'rev = "e63fd40d9c462e4e0554502ddddf250d1b2aa457"'
+    require(manifest.read_text().count(tag) == 1)
+    manifest.write_text(manifest.read_text().replace(tag, release))
+    shutil.copyfile(HERE / "Scarb.lock", verifier / "Scarb.lock")
+    with manifest.open("a") as file:
+        file.write('\n[tool.scarb]\nallow-prebuilt-plugins = ["snforge_std"]\n')
+    shutil.copyfile(HERE / "verify.cairo", tests / "test_contract.cairo")
+    (tests / "expected.txt").write_text("".join(f"{word:#x}\n" for word in words))
+    execute(work, "garaga", "calldata", "--system", "groth16", "--vk", "vk.json",
+            "--proof", "proof0.json", "--public-inputs", "public0.json",
+            "--format", "snforge", "--output-path", tests)
+    result = execute(verifier, "snforge", "test")
+    require("1 passed, 0 failed" in result and "check_joint_close" in result)
+    require((HERE / "Scarb.lock").read_bytes() == (verifier / "Scarb.lock").read_bytes())
+
+
+def verify_entry(fixture):
+    words, opening, order = sources(fixture)
+    modules = Path(shutil.which("circom2")).parent.parent
+    start = monotonic()
+
+    def report(label):
+        print(f"{monotonic()-start:.1f}s {label}", flush=True)
+
+    with TemporaryDirectory(prefix="joint-close-") as directory:
+        work = Path(directory)
+        circuit = compile_entry(work, words, opening, order, modules)
+        report(f"compiled R1CS sha256 {circuit}")
+        key = setup(work)
+        report(f"disposable VK sha256 {key}")
+        collaborate(work, words, opening, order)
+        report("three REP3 outputs verified by snarkjs")
+        execute(work, "node", HERE / "tamper.cjs", modules)
+        report("53 altered public limbs rejected by snarkjs")
+        cairo(work, words)
+        report("Cairo Groth16 verifier matched original vector, rejected 53 substitutions")
+    return True
+
+
+if __name__ == "__main__":
+    verify_entry(rehearse())
