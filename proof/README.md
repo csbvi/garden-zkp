@@ -65,6 +65,14 @@ The helper handles the opening and order projections separately. Each uses a sep
 4. Generate the Cairo verifier from the same key. Run it twice in Starknet Foundry, compare all recovered values to the original signed statement, and reject each altered or exchanged vector. The Cairo negative checks exercise statement comparison after verification.
 5. In a separate directory use **only** the published four-decimal reference sample as a clear adversarial control. Validate its witness, then edit binary witness wires for an inflated grant, non-neutral dummy, omitted order, false rejection, undercharged fee, each changed tree and each changed blind. Hold its public inputs unchanged. Each mutation must fail `snarkjs wtns check` against the actual compiled constraints.
 
+## Exercising the vault
+
+The [additional Foundry test](settlement.cairo) compiles the vault, token and independent consumer sources in the generated verifier's disposable package. This uses the proof compiler and preserves the separately pinned asset build. The [adapter](entry_adapter.cairo) calls the generated verifier and checks all 53 words before returning the vault's expected Poseidon digest. It accepts only the experimental ordinary entry profile. It cannot authorize exits.
+
+The test seeds sequence 2, its digest and root, the ledger, deposit cursors and the reader's prior checkpoint. It transfers 255,000 test-token units to back the opening. The 100,000 deposit uses the token allowance and the vault's receipt path. The vault independently reconstructs the statement from the deposit prefix, catalog, lock, authority and proposed successor. Two test replica roles attest it. The vault must reject a valid proof from the other trial and an altered archive digest with its own attestations, preserve the pending receipt, then seal exactly once with the matching proof. The consumer waits for activation and imports the expected digest once.
+
+The predecessor was supplied as test state. The adapter is a test-only dependency. It does not establish continuity across multiple days, correctness of private authorizations or availability. The other custody unit tests still use controlled verifier responses.
+
 ## Remaining work
 
 The source checks remain outside the proof. The opening commits only to two balances. A complete state transition, authenticated prior history and security review are required. The circuit does not prove signatures, SHA-256 trees, AEAD correctness, independent availability, a hidden scoring calculation, a prior-day award, arbitrary slot actions, spent markers or the exit relation. The example closes an unfunded award day. It must never borrow a later score to prove that entry. The second offer has no opening LP. No award is processed by this circuit. The isolated test verifier cannot substitute for a reviewed, independently generated, immutable vault verifier. No production privacy, resource budget, network finality or deployment is established.

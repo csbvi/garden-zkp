@@ -10,7 +10,7 @@ Garden ZKP is an experimental Cairo vault for a fixed-supply test token. This re
 | --- | --- |
 | [Rust model](model/README.md) | Two scales, timed grants, receipt import, opening ownership, carry, corrections, tickets and frozen exits. |
 | [Independent checks](assurance/README.md) | A separate Python calculation of every trace field, rate sweep, queue load and hostile encodings. |
-| [Cairo contracts](protocol/contracts.md) | One custody writer and a separate checkpoint consumer. The Foundry tests intercept verifier calls. |
+| [Cairo contracts](protocol/contracts.md) | One custody writer and a separate checkpoint consumer. The [joint entry test](proof/settlement.cairo) uses a generated verifier. Other custody tests intercept verifier calls. |
 | [Signed records](integration/README.md) | Synthetic offers, evidence, scores, private instructions, persistence and two independent readers. |
 | [Offline exit](recovery/README.md) | Padded encrypted bulletins, recovery after loss of the processors, late awards, key rotation and one-time simulated payments. |
 | [Collaborative proof](proof/README.md) | Three local coCircom parties generating a witness and Groth16 proof for a bounded entry. One temporary key checks two separately signed entries in snarkjs and generated Cairo. |

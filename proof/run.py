@@ -21,6 +21,7 @@ from integration.receipts import fold, root
 from integration.records import DAY, digest, require
 from recovery.archive import restore
 from recovery.fixture import rehearse
+from .custody import install_custody_test
 from .roots import EntryBinding, public_words, split
 
 HERE = Path(__file__).resolve().parent
@@ -209,6 +210,7 @@ def cairo(work, trials):
     shutil.copyfile(HERE / "Scarb.lock", verifier / "Scarb.lock")
     with manifest.open("a") as file:
         file.write('\n[tool.scarb]\nallow-prebuilt-plugins = ["snforge_std"]\n')
+    install_custody_test(verifier)
     shutil.copyfile(HERE / "verify.cairo", tests / "test_contract.cairo")
     for i, (directory, expected) in enumerate(trials):
         require(len(expected) == 53 and all(0 <= word < 2**128 for word in expected))
@@ -217,8 +219,17 @@ def cairo(work, trials):
                 "--proof", "proof0.json", "--public-inputs", "public0.json",
                 "--format", "snforge", "--output-path", tests)
         (tests / "proof_calldata.txt").rename(tests / f"proof{i}.txt")
-    result = execute(verifier, "snforge", "test")
-    require("1 passed, 0 failed" in result and "check_joint_close" in result)
+    # Report only compiler and case diagnostics from the public harness.
+    result = subprocess.run(["snforge", "test"], cwd=verifier, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=420, text=True)
+    if result.returncode:
+        for line in result.stdout.splitlines():
+            if line.strip().startswith(("error", "-->", "[FAIL]", "Failure data:")):
+                print(line[:220])
+        raise RuntimeError("generated Cairo entry or custody verification failed")
+    result = result.stdout
+    require("2 passed, 0 failed" in result and "check_joint_close" in result
+            and "verified_entry_reaches_custody" in result)
     require((HERE / "Scarb.lock").read_bytes() == (verifier / "Scarb.lock").read_bytes())
 
 
@@ -256,6 +267,7 @@ def verify_entry(fixture):
             execute(directory, "node", HERE / "tamper.cjs", modules, other_public)
         report("snarkjs rejected 106 altered inputs and both exchanged vectors")
         cairo(work, trials)
+        report("GardenVault sealed the matching entry and the reader consumed its activated checkpoint")
         report("one Cairo key verified both entries and rejected substitutions")
     return True
 
