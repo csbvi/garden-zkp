@@ -278,7 +278,7 @@ fn terminal_import_is_scoped_to_the_selected_reward_day() {
 }
 #[test]
 #[feature("safe_dispatcher")]
-fn correction_is_separate_and_never_creates_a_reward_day() {
+fn daily_score_never_imports_a_correction() {
     let t = setup();
     t.vault.fund_day(1, 2, 100);
     let proof = array![1].span();
@@ -308,11 +308,20 @@ fn correction_is_separate_and_never_creates_a_reward_day() {
     now(5 * DAY);
     t.vault.freeze();
     as_user(t, 102);
-    assert!(t.safe.post_decision(4, 66).is_err());
+    t.vault.post_decision(4, 66);
+    let ordinary = t.vault.terminal_statement(4, 0, 71, 77);
+    assert_eq!(*ordinary.at(ordinary.len() - 5), 0);
+    approve_hash(t, poseidon_hash_span(ordinary));
+    t.vault.complete_frozen(4, 0, 71, 77, proof);
+    assert_eq!(t.vault.custody().ledger, 100);
+    assert_eq!(t.vault.custody().funding, 11);
+    assert_eq!(t.read.receipt_status(key), 1);
+    assert!(t.safe.complete_frozen(4, 0, 71, 77, proof).is_err());
     approve_hash(t, poseidon_hash_span(t.vault.terminal_statement(2, key, 81, 87)));
     t.vault.complete_frozen(2, key, 81, 87, proof);
     assert_eq!(t.read.receipt_status(key), 2);
     assert_eq!(t.vault.custody().ledger, 111);
+    assert_eq!(t.vault.custody().funding, 0);
     assert!(t.safe.complete_frozen(2, key, 81, 87, proof).is_err());
 }
 
@@ -525,9 +534,7 @@ fn frozen_cash_uses_the_same_spent_set() {
     assert_eq!(t.token.balance_of(address(151)), 8000);
 }
 
-#[test]
-#[feature("safe_dispatcher")]
-fn carry_only_day_accepts_one_final_score_after_an_all_zero_settlement() {
+fn after_zero_scores() -> Test {
     let t = setup();
     t.vault.fund_day(9, 2, 100);
     let proof = array![1].span();
@@ -552,6 +559,35 @@ fn carry_only_day_accepts_one_final_score_after_an_all_zero_settlement() {
     t.vault.seal(settled, proof);
     assert_eq!(t.vault.custody().funding, 0);
     assert_eq!(t.vault.custody().ledger, 100);
+    t
+}
+#[test]
+#[feature("safe_dispatcher")]
+fn frozen_unsealed_opening_can_complete_a_carry_only_day() {
+    let t = after_zero_scores();
+    now(5 * DAY);
+    t.vault.freeze();
+    as_user(t, 102);
+    assert!(t.safe.post_decision(5, 9).is_err());
+    t.vault.post_decision(4, 9);
+    assert!(t.safe.post_decision(4, 10).is_err());
+    let ordinary = t.vault.terminal_statement(4, 0, 71, 77);
+    assert_eq!(*ordinary.at(ordinary.len() - 5), 0);
+    approve_hash(t, poseidon_hash_span(ordinary));
+    let proof = array![1].span();
+    t.vault.complete_frozen(4, 0, 71, 77, proof);
+    assert!(t.safe.complete_frozen(4, 0, 71, 77, proof).is_err());
+    assert_eq!(t.vault.custody().ledger, 100);
+    assert_eq!(t.vault.custody().funding, 0);
+    assert_eq!(t.read.status().latest_sequence, 2);
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn carry_only_day_accepts_one_final_score_after_an_all_zero_settlement() {
+    let t = after_zero_scores();
+    let proof = array![1].span();
+    let out = result(100, 0);
     now(2 * DAY + 75600);
     as_user(t, 103);
     t.vault.lock_inputs(13);

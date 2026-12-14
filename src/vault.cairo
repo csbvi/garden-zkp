@@ -662,15 +662,15 @@ pub mod GardenVault {
             }
             assert(get_caller_address() == self.roles.read().issuer, 'issuer');
             let end: u64 = (day.into() + 1_u64) * DAY;
-            // A finalized opening can carry a hidden budget even without new
-            // reward receipts. Only the proof can determine its actual amount.
-            // At freeze the one unsealed day may still hold direct rewards.
+            // A binding opening may carry a hidden budget with no new receipts.
+            // Freeze also binds the current opening without a seal. In both
+            // cases the proof determines the budget, including zero.
             let current = self.day.read();
-            let closed = day < current && self.catalogs.read(day).eligible != 0;
-            let stalled = self.frozen.read() && day == current && self.daily.read() != 0;
+            let binding = day < current || (self.frozen.read() && day == current);
             assert(
                 get_block_timestamp() >= end
-                    && (closed || stalled)
+                    && binding
+                    && self.catalogs.read(day).eligible != 0
                     && !self.decided.read(day)
                     && commitment != 0,
                 'decision',
