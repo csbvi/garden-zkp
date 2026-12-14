@@ -42,6 +42,13 @@ class EntryBinding:
     opening_salt: int = field(default_factory=lambda: secrets.randbits(192))
     entry_salt: int = field(default_factory=lambda: secrets.randbits(192))
     snapshot_salt: int = field(default_factory=lambda: secrets.randbelow(SCALAR_MODULUS))
+    holder_salt: int = field(default_factory=lambda: secrets.randbits(192))
+
+    def credential(self, enrollment):
+        return commit([15, self.holder_salt, *split(enrollment)])
+
+    def authority(self, enrollment):
+        return commit([6, 3, self.credential(enrollment), 0])
 
     def previous(self):
         return commit([1, self.opening_salt, *self.holders])

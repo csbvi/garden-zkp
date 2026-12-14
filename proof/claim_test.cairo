@@ -45,23 +45,25 @@ fn frozen_grant_paid_once() {
     let proof_a = read_txt(@FileTrait::new("tests/proof0.txt"));
     let proof_b = read_txt(@FileTrait::new("tests/proof1.txt"));
     start_cheat_chain_id_global('SN_SEPOLIA');
-    start_cheat_block_timestamp_global(3 * DAY);
+    start_cheat_block_timestamp_global(2 * DAY);
     let _ecip = declare("UniversalECIP").unwrap();
     let logic = declare("Groth16VerifierBN254").unwrap().contract_class();
     let award = declare("AwardGroth16VerifierBN254").unwrap().contract_class();
+    let entry = declare("EntryGroth16VerifierBN254").unwrap().contract_class();
+    let entry_adapter = declare("EntryVerifier").unwrap().contract_class();
+    let (checked_entry, _) = entry_adapter.deploy(@array![(*entry.class_hash).into()]).unwrap();
     let adapter = declare("ClaimVerifier").unwrap().contract_class();
     let (verifier, _) = adapter
-        .deploy(@array![(*award.class_hash).into(), (*logic.class_hash).into()])
+        .deploy(
+            @array![checked_entry.into(), (*award.class_hash).into(), (*logic.class_hash).into()],
+        )
         .unwrap();
-    let token_class = declare("TestAsset").unwrap().contract_class();
-    let (asset, _) = token_class.deploy_at(@array![101], address(2)).unwrap();
-    let vault_class = declare("GardenVault").unwrap().contract_class();
-    let config = array![
-        asset.into(), (*token_class.class_hash).into(), verifier.into(),
-        (*adapter.class_hash).into(), 42, 0, *first.at(15), *first.at(16), 101, 102, 103, 104, 201,
-        202, 203, 31, 0, 32, 0, 33, 0,
-    ];
-    let (contract_address, _) = vault_class.deploy_at(@config, address(1)).unwrap();
+    let close = read_txt(@FileTrait::new("tests/expected3.txt"));
+    let paid_entry = read_txt(@FileTrait::new("tests/proof3.txt"));
+    let other = read_txt(@FileTrait::new("tests/proof4.txt"));
+    let (contract_address, asset) = super::settlement::seal_entry(
+        verifier, *adapter.class_hash, close.span(), paid_entry.span(), other.span(),
+    );
     let v = IVaultDispatcher { contract_address };
     let safe = IVaultSafeDispatcher { contract_address };
     let read = IGardenReadV1Dispatcher { contract_address };
@@ -83,6 +85,29 @@ fn frozen_grant_paid_once() {
     let statement = v.terminal_statement(3, 0, root, archive);
     assert(statement == s, 'terminal statement');
     let verify = IVerifierSafeDispatcher { contract_address: verifier };
+    let mut changed_entry = array![*proof.at(0) + 1];
+    changed_entry.append_span(proof.span().slice(1, proof.len() - 1));
+    assert(
+        *verify.verify(s, changed_entry.span()).unwrap_err().at(0) == 'award checkpoint',
+        'wrong opening',
+    );
+    // Even a correctly recomputed checkpoint for the other valid entry
+    // must not open this proof's earning snapshot.
+    let other_entry = read_txt(@FileTrait::new("tests/expected4.txt"));
+    let other_anchor = poseidon_hash_span(
+        array!['CHECKPOINT', *proof.at(0), poseidon_hash_span(other_entry.span())].span(),
+    );
+    let mut alternate = array![*proof.at(0)];
+    alternate.append_span(other_entry.span());
+    alternate.append_span(proof.span().slice(54, proof.len() - 54));
+    let mut forked = array![];
+    forked.append_span(s.slice(0, 12));
+    forked.append(other_anchor);
+    forked.append_span(s.slice(13, 19));
+    assert(
+        *verify.verify(forked.span(), alternate.span()).unwrap_err().at(0) == 'award opening',
+        'unrelated entry',
+    );
     let mut late = array![];
     late.append_span(s.slice(0, 26));
     late.append(*s.at(26) + 1);
@@ -101,13 +126,13 @@ fn frozen_grant_paid_once() {
     attest(v, v.terminal_statement(3, 0, root ^ 1, archive));
     assert(safe.complete_frozen(3, 0, root ^ 1, archive, proof.span()).is_err(), 'wrong awards');
     assert(read.receipt_status(receipt) == 1, 'premature import');
-    assert(v.custody().funding == 100000000 && v.custody().ledger == 0, 'reserve changed');
+    assert(v.custody().funding == 100000000 && v.custody().ledger == 355000, 'reserve changed');
     attest(v, statement);
     v.complete_frozen(3, 0, root, archive, proof.span());
     assert(read.receipt_status(receipt) == 2, 'missing terminal import');
     assert(safe.complete_frozen(3, 0, root, archive, proof.span()).is_err(), 'duplicate award');
-    assert(v.custody().funding == 0 && v.custody().ledger == 100000000, 'award conservation');
-    assert(token.balance_of(contract_address) == 100000000, 'unexpected transfer');
+    assert(v.custody().funding == 0 && v.custody().ledger == 100355000, 'award conservation');
+    assert(token.balance_of(contract_address) == 100355000, 'unexpected transfer');
     start_cheat_block_timestamp_global(126 * DAY - 1);
     assert(
         *safe.spend_frozen(a, proof_a.span()).unwrap_err().at(0) == 'activation',
@@ -143,11 +168,11 @@ fn frozen_grant_paid_once() {
     let mut substituted = array![digest + 1];
     substituted.append_span(proof_b.span().slice(1, proof_b.len() - 1));
     assert(safe.spend_frozen(b, substituted.span()).is_err(), 'wrong predecessor');
-    assert(v.custody().ledger == 99984976, 'premature debit');
+    assert(v.custody().ledger == 100339976, 'premature debit');
     v.spend_frozen(b, proof_b.span());
     assert(*safe.spend_frozen(b, proof_b.span()).unwrap_err().at(0) == 'spent', 'repeated final');
     assert(
-        v.custody().ledger == 99950000 && token.balance_of(contract_address) == 99950000,
+        v.custody().ledger == 100305000 && token.balance_of(contract_address) == 100305000,
         'remaining liability',
     );
     assert(

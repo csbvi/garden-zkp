@@ -1,9 +1,8 @@
 """One offline synthetic run with entry, delayed-award and frozen-grant proofs."""
 
 import json
-import secrets
 
-from integration.reader import inspect, member
+from integration.reader import enrollment, inspect, member
 from integration.records import DAY, digest
 from proof.claim import verify_claims
 from proof.roots import EntryBinding
@@ -28,12 +27,13 @@ def refuse(call, name):
 
 def run(verify_entry):
     expected = json.loads((ROOT / "model/fixtures/expected.json").read_bytes())["rehearsal"]
-    # Separate test credential for the single-grant Cairo rehearsal.
-    holder_secret = secrets.randbelow(2**192 - 1) + 1
+    entry_proofs = []
+    holder_secret = None
     verified_digest = verified_opening = None
 
     def check_entry(f):
-        nonlocal verified_digest, verified_opening
+        nonlocal verified_digest, verified_opening, holder_secret
+        holder_secret = f.binding.credential(enrollment(f))
         seen = inspect(f.public, f.anchor, f.observers, 3 * DAY)
         result = member(f, seen)
         message = encode(f.public["statement"])
@@ -46,7 +46,7 @@ def run(verify_entry):
         principal = int(expected["lp"][2])
         check(package["rights"][0]["amount"] == result["principal"] == principal,
               "entry principal mismatch")
-        check(verify_entry(f) is True, "joint proof failed")
+        check(verify_entry(f, public_trials=entry_proofs) is True, "joint proof failed")
         check(encode(f.public["statement"]) == message, "statement changed during proving")
         verified_digest = record["archive_digest"]
         verified_opening = f.opening
@@ -95,7 +95,7 @@ def run(verify_entry):
     total = int(expected["awards"][3])
     check(grant["amount"] == total and grant["start"] == 4 * DAY, "late award mismatch")
     # The award verifier and both spend proofs must agree on the restored note.
-    verify_claims(grant, keys.view, holder_secret, public_proof, issued.digest)
+    verify_claims(grant, keys.view, holder_secret, public_proof, issued.digest, entry_proofs)
     partial = int(expected["vested"][expected["days"].index("122")])
     child = vault.spend(opening, grant, authorize(keys, grant, partial), 126 * DAY)
     change = restore(child, sim.replicas, keys.view)

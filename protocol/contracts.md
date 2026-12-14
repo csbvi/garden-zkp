@@ -1,6 +1,6 @@
 # Local custody and checkpoint interfaces
 
-The [local contract manifest](contracts-v0.2.0-local.json) pins the provisional ABIs. No protocol addresses, reviewed verifier keys or network confirmation policy have been selected. Do not fund or deploy these experimental contracts. Foundry tests use the fixed-supply token with a controlled chain ID and clock. Successful proof-dependent calls in those tests use test-only responses.
+The [local contract manifest](contracts-v0.2.0-local.json) pins the provisional ABIs. No protocol addresses, reviewed verifier keys or network confirmation policy have been selected. Do not fund or deploy these experimental contracts. Foundry tests use the fixed-supply token with a controlled chain ID and clock. The base Foundry suite uses controlled verifier responses. A [separate generated package](../proof/README.md) compiles these same sources with the proof toolchain. Its bounded test runs real entry, terminal award and frozen grant proofs through a single vault starting at a synthetic predecessor. The temporary adapters and keys have no deployment authority.
 
 Run these checks from the repository root using the pinned Cairo tools.
 

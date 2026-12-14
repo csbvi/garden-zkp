@@ -28,21 +28,24 @@ def install_custody_test(package, *, grant=False):
         lib.write("\n" + (ROOT / "src/lib.cairo").read_text() + "\npub mod adapter;\n")
     if grant:
         shutil.copyfile(HERE / "claim_test.cairo", package / "tests/test_contract.cairo")
-        return
+        shutil.copyfile(HERE / "entry_adapter.cairo", src / "entry.cairo")
+        with (src / "lib.cairo").open("a") as lib:
+            lib.write("pub mod entry;\n")
+    (package / "tests/lib.cairo").write_text("mod settlement;\nmod test_contract;\n")
     shutil.copyfile(HERE / "settlement.cairo", package / "tests/settlement.cairo")
 
 
-def install_award_verifier(package, award):
-    # Both generated verifiers use the same ABI. Namespace the second contract
+def install_verifier(package, generated_package, name):
+    # The generated verifiers use the same ABI. Namespace each added contract
     # and its constants without changing the generated verification function.
     src = package / "src"
     constants = "groth16_verifier_constants"
     contract = "mod Groth16VerifierBN254 {"
-    generated = (award / "src/groth16_verifier.cairo").read_text()
+    generated = (generated_package / "src/groth16_verifier.cairo").read_text()
     require(generated.count(contract) == 1 and generated.count("super::" + constants) == 1)
-    generated = generated.replace(contract, "mod AwardGroth16VerifierBN254 {")
-    generated = generated.replace("super::" + constants, "super::award_constants")
-    (src / "award_verifier.cairo").write_text(generated)
-    shutil.copyfile(award / "src" / (constants + ".cairo"), src / "award_constants.cairo")
+    generated = generated.replace(contract, "mod " + name.title() + "Groth16VerifierBN254 {")
+    generated = generated.replace("super::" + constants, f"super::{name}_constants")
+    (src / f"{name}_verifier.cairo").write_text(generated)
+    shutil.copyfile(generated_package / "src" / (constants + ".cairo"), src / f"{name}_constants.cairo")
     with (src / "lib.cairo").open("a") as lib:
-        lib.write("pub mod award_verifier;\npub mod award_constants;\n")
+        lib.write(f"pub mod {name}_verifier;\npub mod {name}_constants;\n")

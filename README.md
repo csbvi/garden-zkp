@@ -10,10 +10,10 @@ Garden ZKP is an experimental Cairo vault for a fixed-supply test token. This re
 | --- | --- |
 | [Rust model](model/README.md) | Two scales, timed grants, receipt import, opening ownership, carry, corrections, tickets and frozen exits. |
 | [Independent checks](assurance/README.md) | A separate Python calculation of every trace field, rate sweep, queue load and hostile encodings. |
-| [Cairo contracts](protocol/contracts.md) | One custody writer and a separate checkpoint consumer. The [joint entry test](proof/settlement.cairo) uses a generated verifier. The [frozen grant test](proof/claim_test.cairo) verifies two real payments in a separate test vault. Other custody tests intercept verifier calls. |
+| [Cairo contracts](protocol/contracts.md) | One custody writer and a separate checkpoint consumer. The [joint entry test](proof/settlement.cairo) uses a generated verifier. The [frozen grant test](proof/claim_test.cairo) verifies an entry, delayed award and two test-token payments on one vault. Other custody tests intercept verifier calls. |
 | [Signed records](integration/README.md) | Synthetic offers, evidence, scores, private instructions, persistence and two independent readers. |
 | [Offline exit](recovery/README.md) | Padded encrypted bulletins, recovery after loss of the processors, late awards, key rotation and one-time simulated payments. |
-| [Collaborative proof](proof/README.md) | Three local coCircom parties generating a witness and Groth16 proof for a bounded entry. One temporary key checks two separately signed entries in snarkjs and generated Cairo. |
+| [Collaborative proof](proof/README.md) | Three local coCircom parties generating Groth16 proofs for a bounded entry and a delayed award. One temporary key checks two separately signed entries in snarkjs and generated Cairo. |
 
 For one continuous rehearsal, install the [proof dependencies](proof/README.md) and run the following from the repository root.
 
@@ -21,7 +21,7 @@ For one continuous rehearsal, install the [proof dependencies](proof/README.md) 
 python3 -B -m scripts.rehearsal
 ```
 
-The command checks the signed entry, member receipt and encrypted opening, then proves the entry arithmetic for that same public statement. The 53 public limbs include the opening, inbox and successor commitments. The local driver still checks the signatures, SHA-256 paths and archive contents outside the circuit. The holder goes offline before a new opening. On return the holder restores it, collects a ticket once, exits principal, receives a delayed award and claims it across key rotation. The command compares custody to the checked Rust trace. A separate collaborative proof allocates the late award. A seeded frozen vault checks two proofs against the restored grant and pays the test token. The full outage ledger, ticket exit and authority rotation remain simulations.
+The command checks the signed entry, member receipt and encrypted opening, then proves the entry arithmetic for that same public statement. The 53 public limbs include the opening, inbox and successor commitments. The local driver still checks the signatures, SHA-256 paths and archive contents outside the circuit. The holder goes offline before a new opening. On return the holder restores it, collects a ticket once, exits principal, receives a delayed award and claims it across key rotation. The command compares custody to the checked Rust trace. The [Cairo branch](proof/claim_test.cairo) replays the verified entry from a synthetic predecessor, then misses the next seal. It freezes with the reward receipt pending. Two successor inputs and a separate scored input produce a collaborative proof of the delayed award. The vault verifies that proof against the sealed opening and pays the restored third grant in two steps. The later redemption, ticket, principal exit and rotation run in the separate Python simulation. Those actions change the simulated balance, so the two branches have different final custody totals.
 
 ## Interpreting the checks
 

@@ -13,18 +13,13 @@ from .roots import SCALAR_MODULUS, commit, split
 from .run import cairo, compile_entry, decimal, execute, setup
 
 
-def domain():
-    return [int.from_bytes(b"VAULT", "big"), 1, int.from_bytes(b"SN_SEPOLIA", "big"), 0,
-            1, 0, 2, 0, 42, 0, 1, 4]
-
-
 def commitment(note):
     return commit([10, note["beneficiary"], note["serial"], note["face"], note["paid"],
                    note["start"], note["duration"]])
 
 
 def marker(note):
-    return split(commit([7, note["serial"], domain()[2], 1]))[0]
+    return split(commit([7, note["serial"], tag("SN_SEPOLIA"), 1]))[0]
 
 
 def tag(value):
@@ -35,18 +30,22 @@ def pairwise(values):
     return [limb for value in values for limb in split(value)]
 
 
-def terminal(files, archive, authority, previous):
+def terminal(files, archive, authority, previous, entry):
     """The issuer authenticates the snapshot, chosen quorum and score binding."""
     vector = list(map(int, json.loads(files['public0.json'])))
     context, budget = files['context'], 100000000
-    require(len(vector) == 14 and all(0 <= x < SCALAR_MODULUS for x in vector))
-    require(vector[9:11] == [1, 2] and vector[11:] == [budget, *split(context)])
+    require(len(entry) == 53 and entry[12:15] == [3, 2, 3*DAY])
+    require(entry[38:40] == split(authority))
+    require(len(vector) == 15 and all(0 <= x < SCALAR_MODULUS for x in vector))
+    require(vector[10:12] == [1, 2] and vector[12:] == [budget, *split(context)])
     require(vector[7] == previous and 0 < archive < 2**256)
+    require(entry[41:43] == split(vector[9]) and vector[9] == files['entry_root'])
+    checkpoint = poseidon([tag("CHECKPOINT"), 72, poseidon(entry)])
+    deposit = entry[30] + (entry[31] << 128)
     key = poseidon([tag("RECEIPT"), 1, 2, 101, 2, 7])
-    prefix = poseidon([tag("PREFIX"), 0, key, 101, budget, 2, 1, 3, tag("REWARD"), 3])
+    prefix = poseidon([tag("PREFIX"), deposit, key, 101, budget, 2, 1, 3, tag("REWARD"), 3])
     # The reserve missed the day-three seal and is still unimported.
-    fields = [tag("VAULT"), 1, tag("SN_SEPOLIA"), 0, 1, 0, 2, 0, 42, 0, 1, 7,
-              0, 0, *split(authority), prefix, 3, 31, 0, 32, 0, 33, 0, 3]
+    fields = [*entry[:11], 7, checkpoint, 0, *split(authority), prefix, 3, *entry[18:24], 3]
     deadline = 9 * DAY
     decision = poseidon([tag("AWARD_INPUTS"), *fields, deadline, *pairwise(vector[8:])])
     masked = poseidon([tag("MASKED"), *pairwise(vector[:7])])
@@ -54,7 +53,7 @@ def terminal(files, archive, authority, previous):
     return masked, [*fields, decision, deadline, budget, *split(root), *split(archive)]
 
 
-def issue(grant, view, secret, files, archive):
+def issue(grant, view, secret, files, archive, entry):
     trace = json.loads((ROOT / "model/fixtures/expected.json").read_bytes())["rehearsal"]
     amount = int(trace["awards"][3])
     partial = int(trace["vested"][trace["days"].index("122")])
@@ -71,18 +70,17 @@ def issue(grant, view, secret, files, archive):
     core = digest("partial", [previous, marker(note), partial, child])
     saved = Archive.publish(core, {3: {"grant": change}}, {3: view.public_key()}, replicas,
                             trusted=tuple(r.public for r in replicas))
-    masked, award = terminal(files, archive, authority, previous)
+    masked, award = terminal(files, archive, authority, previous, entry)
     anchor = poseidon([tag("AWARD"), 0, poseidon(award)])
-    # No sealed day before this freeze. Both the sequence and checkpoint are zero.
-    base = domain() + [0, 0]
-    first = (base + [anchor] + split(authority) + [0, marker(note), 71, partial] +
+    base = [*entry[:11], 4, *entry[41:43]]
+    first = (base + [anchor] + split(authority) + [entry[12], marker(note), 71, partial] +
              split(child) + split(saved.digest) + [126 * DAY])
     # Restore only the authenticated ciphertext before constructing the final input.
     recovered = restore(saved, replicas[1:], view)["grant"]
     require(commitment(recovered) == child)
     digest1 = poseidon(first)
     notes = poseidon([tag("CHANGE"), anchor, *split(child), digest1])
-    second = (base + [notes] + split(authority) + [0, marker(recovered), 71, amount - partial] +
+    second = (base + [notes] + split(authority) + [entry[12], marker(recovered), 71, amount - partial] +
               [0, 0, 0, 0, 410 * DAY])
     return award, [(first, note, secret, [0, masked, *award]),
                    (second, recovered, secret, [digest1, anchor])]
@@ -130,7 +128,7 @@ def generate(work, sample, number):
     return words, prior
 
 
-def verify_claims(grant, view, secret, files, archive):
+def verify_claims(grant, view, secret, files, archive, entries):
     """Complete funding and pay the verified third award on a frozen test vault."""
     modules = Path(shutil.which("circom2")).parent.parent
     with TemporaryDirectory(prefix="grant-spend-") as directory:
@@ -139,15 +137,22 @@ def verify_claims(grant, view, secret, files, archive):
         require(circuit == "9d0899fabe544b455a9e5b4bd5c5ca3916c505316d8b367d8070c6cb0eed56be")
         key = setup(work, power=12)
         print(f"Grant R1CS sha256 {circuit}, disposable VK sha256 {key}", flush=True)
-        award, samples = issue(grant, view, secret, files, archive)
-        terminal_dir = work / "award"
-        terminal_dir.mkdir()
-        for name in ("proof0.json", "public0.json", "vk.json"):
-            (terminal_dir / name).write_bytes(files[name])
+        require(len(entries) == 2 and entries[0]["vk.json"] == entries[1]["vk.json"])
+        entry = list(map(int, json.loads(entries[0]["public0.json"])))
+        award, samples = issue(grant, view, secret, files, archive, entry)
         trials = []
         for index, sample in enumerate(samples):
             words, prior = generate(work, sample, index)
             trials.append((work, words, prior))
-        trials.append((terminal_dir, award, []))
+        for i, fixture in enumerate((files, *entries)):
+            path = work / f"public{i}"
+            path.mkdir()
+            for name in ("proof0.json", "public0.json", "vk.json"):
+                (path / name).write_bytes(fixture[name])
+            if i == 0:
+                trials.append((path, award, [72, *entry]))
+            else:
+                words = list(map(int, json.loads(fixture["public0.json"])))
+                trials.append((path, words, []))
         cairo(work, trials, grant=True)
         print("The frozen vault imported 100000000 once and paid 15024 and 34976 from its verified award.", flush=True)

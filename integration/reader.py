@@ -71,6 +71,12 @@ def inspect(public, anchor, observers, now):
                 status='active' if now >= s['effective_at'] else 'included')
 
 
+def enrollment(fixture):
+    return digest('enrolled', [fixture.intent['body']['subject'], fixture.epoch,
+                               fixture.spender.public_bytes_raw().hex(),
+                               fixture.view.public_key().public_bytes_raw().hex()])
+
+
 def member(fixture, seen):
     """Open and verify a local entry outcome against a previously checked public result."""
     s = seen['statement']
@@ -93,9 +99,10 @@ def member(fixture, seen):
     q = quote(fixture.offer, fixture.owner, b['amount'], b['day'])
     require(s['earning_day'] == b['day'])
     require(s['offer_root'] == digest('offers', fixture.offers) and fixture.offer == fixture.offers[0])
-    require(s['authority_root'] == digest('enrolled', [b['subject'], fixture.epoch,
-                                                      fixture.spender.public_bytes_raw().hex(),
-                                                      fixture.view.public_key().public_bytes_raw().hex()]))
+    enrolled = enrollment(fixture)
+    if fixture.binding is not None:
+        enrolled = fixture.binding.authority(enrolled)
+    require(s['authority_root'] == enrolled)
     idx = fixture.index
     commitment = digest('intent', intent)
     inbox = root(fixture.candidate)

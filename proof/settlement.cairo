@@ -6,13 +6,12 @@ use local_entry::protocol::{
     IVaultDispatcherTrait, IVaultSafeDispatcher, IVaultSafeDispatcherTrait, Outcome,
 };
 use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
-use snforge_std::fs::{FileTrait, read_txt};
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, declare, map_entry_address,
-    start_cheat_block_timestamp_global, start_cheat_caller_address, start_cheat_chain_id_global,
-    stop_cheat_caller_address, store,
+    start_cheat_block_timestamp_global, start_cheat_caller_address, stop_cheat_caller_address,
+    store,
 };
-use starknet::ContractAddress;
+use starknet::{ClassHash, ContractAddress};
 
 fn address(x: felt252) -> ContractAddress {
     x.try_into().unwrap()
@@ -31,28 +30,21 @@ fn attest(v: IVaultDispatcher, result: Outcome) {
     stop_cheat_caller_address(v.contract_address);
 }
 
-#[test]
 #[feature("safe_dispatcher")]
-fn verified_entry_reaches_custody() {
-    let words = read_txt(@FileTrait::new("tests/expected0.txt"));
-    let s = words.span();
+pub fn seal_entry(
+    verifier: ContractAddress,
+    adapter_hash: ClassHash,
+    s: Span<felt252>,
+    proof: Span<felt252>,
+    other: Span<felt252>,
+) -> (ContractAddress, ContractAddress) {
     assert(s.len() == 53, 'bad entry width');
-    let proof = read_txt(@FileTrait::new("tests/proof0.txt"));
-    let other = read_txt(@FileTrait::new("tests/proof1.txt"));
-
-    start_cheat_block_timestamp_global(2 * DAY);
-    start_cheat_chain_id_global('SN_SEPOLIA');
-    let _ecip = declare("UniversalECIP").unwrap();
-    let logic = declare("Groth16VerifierBN254").unwrap().contract_class();
-    let adapter = declare("EntryVerifier").unwrap().contract_class();
-    let (verifier, _) = adapter.deploy(@array![(*logic.class_hash).into()]).unwrap();
     let token_class = declare("TestAsset").unwrap().contract_class();
     let (asset, _) = token_class.deploy_at(@array![101], address(2)).unwrap();
     let vault_class = declare("GardenVault").unwrap().contract_class();
     let mut config = array![
-        asset.into(), (*token_class.class_hash).into(), verifier.into(),
-        (*adapter.class_hash).into(), *s.at(8), *s.at(9), *s.at(38), *s.at(39), 101, 102, 103, 104,
-        201, 202, 203,
+        asset.into(), (*token_class.class_hash).into(), verifier.into(), adapter_hash.into(),
+        *s.at(8), *s.at(9), *s.at(38), *s.at(39), 101, 102, 103, 104, 201, 202, 203,
     ];
     config.append_span(s.slice(18, 6));
     let (contract_address, _) = vault_class.deploy_at(@config, address(1)).unwrap();
@@ -102,17 +94,17 @@ fn verified_entry_reaches_custody() {
     assert(statement == s, 'vault and signer disagree');
     attest(v, result);
     // A valid proof under the very same key, for a different signed order.
-    assert(safe.seal(result, other.span()).is_err(), 'swapped proof');
+    assert(safe.seal(result, other).is_err(), 'swapped proof');
     let mut changed = result;
     changed.archive_digest = changed.archive_digest ^ 1;
     attest(v, changed);
-    assert(safe.seal(changed, proof.span()).is_err(), 'swapped bulletin');
+    assert(safe.seal(changed, proof).is_err(), 'swapped bulletin');
     assert(view.status().latest_sequence == 2, 'advanced on failure');
     assert(v.custody().deposits == 100000 && v.custody().ledger == 255000, 'custody changed');
     assert(view.receipt_status(receipt) == 1, 'early import');
-    v.seal(result, proof.span());
+    v.seal(result, proof);
     assert(view.receipt_status(receipt) == 2, 'missing import');
-    assert(safe.seal(result, proof.span()).is_err(), 'seal replay');
+    assert(safe.seal(result, proof).is_err(), 'seal replay');
     assert(v.custody().deposits == 0 && v.custody().ledger == 355000, 'wrong ledger');
     assert(token.balance_of(contract_address) == 355000, 'wrong custody');
     assert(early.consume(3).is_err(), 'early checkpoint');
@@ -120,4 +112,5 @@ fn verified_entry_reaches_custody() {
     let expected = poseidon_hash_span(array!['CHECKPOINT', 72, poseidon_hash_span(s)].span());
     assert(reader.consume(3) == expected, 'wrong checkpoint');
     assert(early.consume(3).is_err(), 'repeated checkpoint');
+    (contract_address, asset)
 }

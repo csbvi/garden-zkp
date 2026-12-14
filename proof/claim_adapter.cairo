@@ -2,21 +2,25 @@
 #[starknet::contract]
 pub mod ClaimVerifier {
     use core::poseidon::poseidon_hash_span;
-    use starknet::ClassHash;
     use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
+    use starknet::{ClassHash, ContractAddress};
     use super::super::groth16_verifier::{
         IGroth16VerifierBN254DispatcherTrait, IGroth16VerifierBN254LibraryDispatcher,
     };
-    use super::super::protocol::IVerifier;
+    use super::super::protocol::{IVerifier, IVerifierDispatcher, IVerifierDispatcherTrait};
 
     #[storage]
     struct Storage {
+        entry: ContractAddress,
         award: ClassHash,
         claim: ClassHash,
     }
 
     #[constructor]
-    fn constructor(ref self: ContractState, award: ClassHash, claim: ClassHash) {
+    fn constructor(
+        ref self: ContractState, entry: ContractAddress, award: ClassHash, claim: ClassHash,
+    ) {
+        self.entry.write(entry);
         self.award.write(award);
         self.claim.write(claim);
     }
@@ -48,16 +52,26 @@ pub mod ClaimVerifier {
 
     fn verify_award(key: ClassHash, statement: Span<felt252>, proof: Span<felt252>) {
         let verifier = IGroth16VerifierBN254LibraryDispatcher { class_hash: key };
-        let values = verifier.verify_groth16_proof_bn254(proof).unwrap();
-        assert(values.len() == 14, 'award width');
-        assert(*values.at(11) == (*statement.at(27)).into(), 'wrong award funding');
+        // Open the checkpoint that the vault supplies. Only the authenticated
+        // successor root from the sealed entry can fund this allocation.
+        let entry = proof.slice(1, 53);
+        let anchor = poseidon_hash_span(
+            array!['CHECKPOINT', *proof.at(0), poseidon_hash_span(entry)].span(),
+        );
+        assert(*statement.at(12) == anchor && *entry.at(13) == 2, 'award checkpoint');
+        let values = verifier
+            .verify_groth16_proof_bn254(proof.slice(54, proof.len() - 54))
+            .unwrap();
+        assert(values.len() == 15, 'award width');
+        assert(*values.at(9) == root(entry, 41), 'award opening');
+        assert(*values.at(12) == (*statement.at(27)).into(), 'wrong award funding');
 
         // The issuer pins the input commitment and context, independently
         // of the prover's seven masked outputs. Keep both scalar limbs.
         let mut decision = array!['AWARD_INPUTS'];
         decision.append_span(statement.slice(0, 25));
         decision.append(*statement.at(26));
-        for i in 8_u32..14_u32 {
+        for i in 8_u32..15_u32 {
             (*values.at(i)).serialize(ref decision);
         }
         assert(poseidon_hash_span(decision.span()) == *statement.at(25), 'award inputs');
@@ -108,6 +122,10 @@ pub mod ClaimVerifier {
     #[abi(embed_v0)]
     impl Verify of IVerifier<ContractState> {
         fn verify(self: @ContractState, statement: Span<felt252>, proof: Span<felt252>) -> felt252 {
+            if statement.len() == 53 && *statement.at(11) == 1 {
+                let verifier = IVerifierDispatcher { contract_address: self.entry.read() };
+                return verifier.verify(statement, proof);
+            }
             if statement.len() == 32 && *statement.at(11) == 7 {
                 verify_award(self.award.read(), statement, proof);
             } else {

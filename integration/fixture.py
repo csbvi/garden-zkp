@@ -62,6 +62,8 @@ def rehearse(accepted=True, *, archive=None, index=2, binding=None):
                    next_root=str(root(state)), offer_root=str(digest('offers', offers)),
                    authority_root=str(digest('enrolled', [3, 0, spend.public_key().public_bytes_raw().hex(),
                                                           view.public_key().public_bytes_raw().hex()])))
+    if binding is not None:
+        record_['authority_root'] = str(binding.authority(int(record_['authority_root'])))
     # Encrypt against the raw state tree. Only the outer successor commits
     # to the finished archive, so the two hashes never depend on each other.
     if archive is not None:

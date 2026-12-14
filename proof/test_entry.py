@@ -101,7 +101,7 @@ class Entry(unittest.TestCase):
     def test_openings_and_paths_are_checked(self):
         from proof.run import sources
         f = self.fixture
-        for field in ("opening_salt", "entry_salt", "snapshot_salt"):
+        for field in ("opening_salt", "entry_salt", "snapshot_salt", "holder_salt"):
             bad = copy(f)
             bad.binding = replace(f.binding, **{field: getattr(f.binding, field) ^ 1})
             with self.subTest(field=field), self.assertRaises(ValueError):

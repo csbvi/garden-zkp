@@ -21,7 +21,7 @@ from integration.receipts import fold, root
 from integration.records import DAY, digest, require
 from recovery.archive import restore
 from recovery.fixture import rehearse
-from .custody import install_custody_test, install_award_verifier
+from .custody import install_custody_test, install_verifier
 from .roots import EntryBinding, public_words, split
 
 HERE = Path(__file__).resolve().parent
@@ -219,17 +219,18 @@ def cairo(work, trials, *, grant=False):
         file.write('\n[tool.scarb]\nallow-prebuilt-plugins = ["snforge_std"]\n')
     install_custody_test(verifier, grant=grant)
     if grant:
-        require(len(trials) == 3)
-        award = trials[2][0]
-        execute(award, "garaga", "gen", "--system", "groth16", "--vk", "vk.json",
-                "--project-name", "local_award")
-        install_award_verifier(verifier, award / "local_award")
+        require(len(trials) == 5)
+        for name, index in (("award", 2), ("entry", 3)):
+            directory = trials[index][0]
+            execute(directory, "garaga", "gen", "--system", "groth16", "--vk", "vk.json",
+                    "--project-name", "local_" + name)
+            install_verifier(verifier, directory / ("local_" + name), name)
     else:
         shutil.copyfile(HERE / "verify.cairo", tests / "test_contract.cairo")
     for i, (directory, expected, prefix) in enumerate(trials):
         if grant and i == 2:
-            require(len(expected) == 32 and not prefix)
-        elif grant:
+            require(len(expected) == 32 and len(prefix) == 54)
+        elif grant and i < 2:
             require(len(expected) == 26 and len(prefix) == (34 if i == 0 else 2))
         else:
             require(not prefix and len(expected) == 53 and all(0 <= word < 2**128 for word in expected))
@@ -242,7 +243,14 @@ def cairo(work, trials, *, grant=False):
         header = "".join(f"{value:#x}\n" for value in prefix)
         (tests / f"proof{i}.txt").write_text(header + raw.read_text())
     # Report only compiler and case diagnostics from the public harness.
-    result = subprocess.run(["snforge", "test"], cwd=verifier, stdout=subprocess.PIPE,
+    # One cumulative test includes deployments and many accepted and rejected
+    # transactions. This test-only allowance does not modify the contracts.
+    command = ["snforge", "test", "--detailed-resources"]
+    if grant:
+        command.extend(["--max-n-steps", "40000000"])
+        sizes = [len((tests / f"proof{i}.txt").read_text().splitlines()) for i in range(5)]
+        print(f"Calldata felts (partial, final, award, entry, alternate): {sizes}", flush=True)
+    result = subprocess.run(command, cwd=verifier, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=420, text=True)
     if result.returncode:
         for line in result.stdout.splitlines():
@@ -250,6 +258,9 @@ def cairo(work, trials, *, grant=False):
                 print(line[:220])
         raise RuntimeError("generated Cairo entry or custody verification failed")
     result = result.stdout
+    for line in result.splitlines():
+        if line.strip().startswith(("[PASS]", "sierra gas:", "syscalls:")):
+            print(line.strip(), flush=True)
     if grant:
         require("1 passed, 0 failed" in result and "frozen_grant_paid_once" in result)
     else:
@@ -258,7 +269,7 @@ def cairo(work, trials, *, grant=False):
     require((HERE / "Scarb.lock").read_bytes() == (verifier / "Scarb.lock").read_bytes())
 
 
-def verify_entry(fixture):
+def verify_entry(fixture, *, public_trials=None):
     modules = Path(shutil.which("circom2")).parent.parent
     start = monotonic()
 
@@ -292,6 +303,10 @@ def verify_entry(fixture):
             execute(directory, "node", HERE / "tamper.cjs", modules, other_public)
         report("snarkjs rejected 106 altered inputs and both exchanged vectors")
         cairo(work, trials)
+        if public_trials is not None:
+            for directory, _, _ in trials:
+                public_trials.append({name: (directory / name).read_bytes()
+                                      for name in ("proof0.json", "public0.json", "vk.json")})
         report("GardenVault sealed the matching entry and the reader consumed its activated checkpoint")
         report("one Cairo key verified both entries and rejected substitutions")
     return True
