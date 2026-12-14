@@ -34,7 +34,14 @@ def sources(fixture):
     require(outcome["accepted"] and outcome["cash_after"] == 0)
     require(fixture.archive.digest == int(record["archive_digest"]))
     require(fixture.archive.root == int(record["recovery_root"]))
-    holder = restore(fixture.archive, fixture.replicas, fixture.view)
+
+    def opening_for(who, view, count):
+        package = restore(fixture.archive, fixture.replicas, view)
+        require(package["who"] == who and len(package["rights"]) == count)
+        require(all(note["paid"] == 0 for note in package["rights"]))
+        return package
+
+    holder = opening_for(3, fixture.view, 1)
     require(holder["entry"] == digest("state", outcome))
     require(holder["rights"][0]["amount"] == outcome["principal"])
     require(holder["rights"][0]["kind"] == "lp")
@@ -45,7 +52,7 @@ def sources(fixture):
                  charge=outcome["fee"], net=outcome["principal"])
     opening = dict(holders=[], grant=[], openingSalt=secrets.randbits(192))
     for i in (1, 2):
-        position, award = restore(fixture.archive, fixture.replicas, fixture.other_views[i])["rights"]
+        position, award = opening_for(i, fixture.other_views[i], 2)["rights"]
         require(position["kind"] == "lp" and award["kind"] == "grant")
         require(award["source"] == "fee" and award["duration"] == 406 and award["start"] == 3*DAY)
         opening["holders"].append(position["amount"])

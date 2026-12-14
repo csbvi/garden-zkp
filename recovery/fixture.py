@@ -52,9 +52,11 @@ def rehearse():
     return f
 
 
-def outage(*, settled=False):
+def outage(*, settled=False, before_disconnect=None):
     """The third holder disconnects before the next archived opening."""
     f = rehearse()
+    if before_disconnect is not None:
+        before_disconnect(f)
     source = json.loads((ROOT / PROFILE['fixture']).read_bytes())['rehearsal']
     issuer = Account()
     treasury = Ed25519PrivateKey.generate()

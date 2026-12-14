@@ -1,8 +1,37 @@
 # Garden ZKP
 
-The first integration fixture is a fixed-supply ERC-20 contract for Starknet Sepolia. Its purpose is to test exact amounts, balance reads and allowances with a reproducible contract. This revision implements no proof system or transaction privacy. Account activity on a public network can reveal relationships.
+Garden ZKP is an experimental Cairo vault for a fixed-supply test token. This repository runs local rehearsals with synthetic data. **Do not fund or deploy this build.** The [contract manifest](protocol/contracts-v0.2.0-local.json) has no deployment or authorized verification keys. The [asset registry](deployments/sepolia.json) lists no live token. There is no mainnet configuration.
 
-## Interface
+## What to run
+
+[GitHub Actions](.github/workflows/protocol.yml) runs the local checks on GitHub-hosted Ubuntu runners. Use the same tool versions when comparing results. The [experimental profile](protocol/local-v1.json) fixes the clock, capacity, test policy and order of public inputs. The [close vector](protocol/close-vector.json) exercises serialization with sentinel values. It cannot authorize a payment.
+
+| Component | What the local checks exercise |
+| --- | --- |
+| [Rust model](model/README.md) | Two scales, timed grants, receipt import, opening ownership, carry, corrections, tickets and frozen exits. |
+| [Independent checks](assurance/README.md) | A separate Python calculation of every trace field, rate sweep, queue load and hostile encodings. |
+| [Cairo contracts](protocol/contracts.md) | One custody writer and a separate checkpoint consumer. The Foundry tests intercept verifier calls. |
+| [Signed records](integration/README.md) | Synthetic offers, evidence, scores, private instructions, persistence and two independent readers. |
+| [Offline exit](recovery/README.md) | Padded encrypted bulletins, recovery after loss of the processors, late awards, key rotation and one-time simulated payments. |
+| [Collaborative proof](proof/README.md) | Three local coCircom parties generating a witness and Groth16 proof for a bounded entry. Independent verification in snarkjs and generated Cairo. |
+
+For one continuous rehearsal, install the [proof dependencies](proof/README.md) and run the following from the repository root.
+
+```sh
+python3 -B -m scripts.rehearsal
+```
+
+The command checks the signed entry, member receipt and encrypted opening, then proves the entry arithmetic for that same public statement. The holder goes offline before a new opening. On return the holder restores it, collects a ticket once, exits principal, receives a delayed award and claims it across key rotation. The command compares custody to the checked Rust trace. All later actions are simulated outside the entry circuit.
+
+## Interpreting the checks
+
+The synthetic entry close allocates fees to the opening holders. The incoming holder has 85,000 redeemable units at the next opening. The next day's score earns that holder 50,000 units, even after a transfer. At day 122 the holder can have received 15,024 units in total. In a separate freeze branch, collection of a 12,000-unit ticket and withdrawal of 8,000 cash leave exactly 100,335,000 units in custody.
+
+One daily completion slot leaves 19 eligible decisions waiting in the 825-day stress case. Two slots clear that particular schedule. The provisional vault still has one. Accounting timings do not measure proof capacity or finality.
+
+A passing local workflow does not establish censorship resistance, anonymity, security against an active operator, long-term availability or suitability for real value. Two of three replicated-share operators can reconstruct private inputs. Token transfers may disclose the amount, timing and participants. Keep all keys, archives, private inputs and proof setup material out of version control and logs.
+
+## Test asset interface
 
 | Property | Value |
 | --- | --- |
@@ -17,7 +46,7 @@ The first integration fixture is a fixed-supply ERC-20 contract for Starknet Sep
 
 The constructor rejects other networks. The contract exposes standard [OpenZeppelin ERC-20](https://docs.openzeppelin.com/contracts-cairo/4.x/erc20) methods. There is no additional issuer, upgrade key or redemption mechanism. Identify assets by network, address and class hash. A symbol is insufficient.
 
-## Local verification
+## Asset and vault verification
 
 Use Scarb 2.18.0, Starknet Foundry 0.59.0, Universal Sierra Compiler 2.11.0 and Python 3.10 or later. Keep the lockfile unchanged during verification.
 
@@ -26,6 +55,7 @@ scarb fmt --check
 scarb build
 snforge test
 python3 -B scripts/abi.py
+python3 -B scripts/protocol_abi.py
 python3 -B scripts/test_verify.py
 ```
 

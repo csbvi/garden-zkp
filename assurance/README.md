@@ -6,11 +6,11 @@ The Python reviewer in [oracle.py](oracle.py) computes expectations independentl
 
 ## Evidence at the local model boundary
 
-These results apply to model revision `28cb7b2` and experimental profile `local-v1`. The automated review starts from an empty synthetic ledger. Retest each case by rerunning the suite above. Test names contain the case IDs. A pass covers only the stated observation. Any missing part of a broader case keeps its verdict untested. No independent human or security review has taken place.
+These observations apply to model revision `28cb7b2` and experimental profile `local-v1`. For E01 run `python3 -B -m unittest discover -s assurance -v` with the [integration dependencies](../integration/README.md) installed. For cross-component cases see [the workflow](../.github/workflows/protocol.yml). The automated review starts from an empty synthetic ledger. Retest each case by rerunning the suite above. Test names contain the case IDs. A pass covers only the stated observation. Any missing part of a broader case keeps its verdict untested. No independent human or security review has taken place.
 
 | Case | Verdict | Expected and observed result, or remaining check |
 | --- | --- | --- |
-| E01 | untested | Authenticated reputation replay and prohibited score operations require the issuer. |
+| E01 | pass | A valid local entry succeeds. Signed attempts to buy, move, approve or redeem points fail. Cross-day evidence replay fails. The issued scores remain 11 and zero. |
 | E02 | pass | Equal points pay 5,000 each with 300 and zero opening units. |
 | E03 | pass | All 1,201 rates match the oracle and span 676 non-increasing durations. Both adjacent rates fail. |
 | E04 | pass | Fee grants are 90 and 60 on a 1,000 entry. Rehearsal grants are 9,000 and 6,000 raw units. All journal rows match. |
@@ -18,12 +18,12 @@ These results apply to model revision `28cb7b2` and experimental profile `local-
 | E06 | pass | Seed succeeds once, ordinary entries fail against the empty opening, and the no-offer owner earns all 10,000 over 800 days. |
 | E07 | pass | Reference allocation is 8,000, 900, 600, 500 and 990,000. Both scales reconcile. |
 | E08 | pass | The alternate split pays 7,500 and 2,500. An active round blocks replacement. |
-| E09 | untested | The model rejects incoming reuse, excess and missing consent. Chain cutoff races remain. |
-| E10 | untested | Final zero carries 11 once, then 1, then 0. The incomplete vector leaves state unchanged. Issuer disputes and correction authorization remain. |
+| E09 | untested | The model rejects incoming reuse, excess and missing consent. Controlled [clock tests](../tests/vault.cairo) exercise locking, late seals and freeze. Real inclusion and fork timing remain untested. |
+| E10 | untested | Final zero carries 11 once, then 1, then 0. The incomplete vector leaves state unchanged. Local signed disputes block finality, and [frozen corrections](../recovery/test_recovery.py) require prior funding. The allocation proof remains untested. |
 | E11 | pass | The transferred and rotated rehearsal grant still vests 15,024 by day 122 and 50,000 by day 406. The repeated day adds zero. |
 | E12 | pass | Two separate 800-day clocks give 400 and zero at the second origin. |
 | E13 | pass | Splitting 10 retains one unit. Large products, out-of-range values, field bounds and length mutations exercise local arithmetic and encoding. |
-| E14 | untested | Sixteen varied traces agree after process restarts. A deficit halts deposits, closes and collection with the 11-unit ticket intact. Independent archive recovery and chain forks remain. |
+| E14 | untested | Sixteen varied traces agree after process restarts. A deficit halts deposits, closes and collection with the 11-unit ticket intact. The offline test restores a later bulletin. Independent administration and real chain forks remain untested. |
 
 ## Capacity experiment
 
@@ -35,6 +35,17 @@ These results apply to model revision `28cb7b2` and experimental profile `local-
 | 2 | 832 | 832 | 0 | pass for this schedule |
 
 The one-slot result is an intentional negative control. The configured single slot cannot meet this load. The two-slot experiment changes only the simulation. The suite prints nearest-rank p50, p95, p99 and maximum nanoseconds for 825 daily samples at each setting. These samples measure debug-build model operations on one machine. They cannot establish a proof deadline. Independent replications, full node and holder capacity, witness retrieval, network traffic, memory, proof size, chain fees and confirmation tails remain unmeasured.
+
+## Evidence beyond the model
+
+The [joint proof and exit run](../scripts/rehearsal.py) uses the same entry statement, encrypted opening and signed receipt. It exercises payment replay and vesting after the simulated outage. This is a single-host experiment. The arithmetic circuit has a disposable fixture-specific key. It cannot authorize any of the vault's payments.
+
+| Check | Local evidence | Remaining requirement |
+| --- | --- | --- |
+| P04 | [Envelope](../scripts/test_envelope.py), [signed receipt](../integration/test_integration.py), [proof](../proof/test_entry.py) and [verifier substitution](../tests/vault.cairo) checks | All production relations, including authorization and verifiable encryption |
+| P05 | Vault custody, refund, ticket and successor availability failures roll back in Foundry | Same proofs, token and authorizations on one approved instance |
+| P06–07 | [Recovery tests](../recovery/test_recovery.py) reject revoked keys and stale rights, restore unseen notes and exercise late scores and share loss | Confidential successor computation, independent replacement, retrieval and long-term retention |
+| P08–10 | Simulated holds default to pending and persist after restart. Quote tests exercise exact decimals and timezones. | Independent route audit, accessibility checks and participant study |
 
 ## Remaining assurance
 

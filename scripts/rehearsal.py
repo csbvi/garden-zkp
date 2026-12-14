@@ -1,0 +1,100 @@
+"""One offline synthetic run. The joint proof covers only its documented relation."""
+
+import json
+
+from integration.reader import inspect, member
+from integration.records import DAY, digest
+from recovery.archive import restore
+from recovery.fixture import outage
+from recovery.terminal import authorize, rotation
+from scripts.envelope import ROOT, encode
+
+
+def check(condition, label):
+    if not condition:
+        raise RuntimeError(label)
+
+
+def refuse(call, name):
+    try:
+        call()
+    except ValueError:
+        return
+    raise RuntimeError(f"unexpected acceptance of {name}")
+
+
+def run(verify_entry):
+    expected = json.loads((ROOT / "model/fixtures/expected.json").read_bytes())["rehearsal"]
+    # Retain only a public reference across the simulated outage.
+    verified_digest = None
+
+    def check_entry(f):
+        nonlocal verified_digest
+        seen = inspect(f.public, f.anchor, f.observers, 3 * DAY)
+        result = member(f, seen)
+        message = encode(f.public["statement"])
+        record = seen["statement"]
+        check(len(message) == 53 * 16, "unexpected statement length")
+        check(record["archive_digest"] == f.archive.digest, "wrong archive")
+        check(record["recovery_root"] == f.archive.root, "wrong recovery root")
+        package = restore(f.archive, f.replicas, f.view)
+        check(package["entry"] == digest("state", result), "outcome mismatch")
+        principal = int(expected["lp"][2])
+        check(package["rights"][0]["amount"] == result["principal"] == principal,
+              "entry principal mismatch")
+        check(verify_entry(f) is True, "joint proof failed")
+        check(encode(f.public["statement"]) == message, "statement changed during proving")
+        verified_digest = record["archive_digest"]
+
+    sim = outage(before_disconnect=check_entry)
+    check(verified_digest == sim.entry.digest, "unverified starting archive")
+    vault, keys = sim.vault, sim.holder
+    check(vault.base.digest != verified_digest, "missing offline update")
+    # The latest archive is new to the holder. Drop one replica for this download.
+    latest = restore(vault.base, sim.replicas[1:], keys.view)
+    principal, cash, ticket = latest["rights"]
+    vault.freeze(vault.due)
+
+    def reconcile(label):
+        row = next(row for row in expected["freeze"] if row["event"] == label)
+        check(vault.custody() == tuple(int(row[k]) for k in ("L", "T", "actual")),
+              f"custody diverged at {label}")
+
+    reconcile("ticket_frozen")
+    collect = authorize(keys, ticket, ticket["amount"], ticket["to"])
+    vault.spend(latest, ticket, collect, vault.due)
+    refuse(lambda: vault.spend(latest, ticket, collect, vault.due), "ticket replay")
+    reconcile("collect")
+    vault.spend(latest, cash, authorize(keys, cash, cash["amount"]), vault.due)
+    reconcile("exit")
+    before = vault.custody()[2]
+    amount = principal["amount"]
+    vault.spend(latest, principal, authorize(keys, principal, amount), vault.due)
+    decision = sim.score()
+    issued = vault.complete(sim.backups[:2], decision)
+    refuse(lambda: vault.complete(sim.backups, decision), "late award replay")
+    opening = restore(issued, sim.replicas, keys.view)
+    grant = opening["rights"][0]
+    total = int(expected["awards"][3])
+    check(grant["amount"] == total and grant["start"] == 4 * DAY, "late award mismatch")
+    partial = int(expected["vested"][expected["days"].index("122")])
+    child = vault.spend(opening, grant, authorize(keys, grant, partial), 126 * DAY)
+    change = restore(child, sim.replicas, keys.view)
+    remaining = change["rights"][0]
+    check(remaining["paid"] == partial, "missing partial payment")
+    final = total - partial
+    stale = authorize(keys, remaining, final)
+    replacement, request = rotation(keys, vault.challenge)
+    vault.rotate(request)
+    maturity = 410 * DAY
+    refuse(lambda: vault.spend(change, remaining, stale, maturity), "revoked authority")
+    vault.spend(change, remaining, authorize(replacement, remaining, final), maturity)
+    check(vault.custody() == (before - amount - total, 0, before - amount - total),
+          "terminal custody mismatch")
+    print("Synthetic receipt, archive, replay rejection, late award and maturity reconciled.")
+    print("Payments simulated. The exit and archive checks are outside the proving circuit.")
+
+
+if __name__ == "__main__":
+    from proof.run import verify_entry
+    run(verify_entry)

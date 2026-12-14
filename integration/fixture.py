@@ -61,7 +61,8 @@ def rehearse(accepted=True, *, archive=None):
     observers = [Ed25519PrivateKey.generate() for _ in range(2)]
     observation = record('observation', payload=digest('block', public))
     public['confirmations'] = [sign(k, observation) for k in observers]
-    return SimpleNamespace(offer=offer, offers=offers, owner=owner.public, epoch=0, intent=intent,
+    return SimpleNamespace(offer=offer, offers=offers, owner=owner.public,
+                           owners=(owner.public, other.public), epoch=0, intent=intent,
                            spender=spend.public_key(), view=view, outcome=blob, index=index,
                            promise=[sign(k, promise) for k in intake], intake=[k.public_key() for k in intake],
                            candidate=candidate, disposition_path=path(dispositions, index),

@@ -3,6 +3,7 @@
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import patch
 from recovery.fixture import rehearse
 from scripts.envelope import limbs
 
@@ -14,11 +15,38 @@ class Entry(unittest.TestCase):
     def test_real_constraint_and_cross_verification_path(self):
         self.assertTrue((Path(__file__).parent / 'close.circom').is_file())
         from proof.run import verify_entry
-        self.assertIs(verify_entry(self.fixture), True)
+        from scripts.rehearsal import run
+        run(verify_entry)
 
     def test_reject_mutated_reference_witnesses(self):
         from proof.negative import hostile_witnesses
         self.assertEqual(hostile_witnesses(), 5)
+
+    def test_reject_swapped_views(self):
+        from proof.run import sources
+        views = self.fixture.other_views
+        views[1], views[2] = views[2], views[1]
+        with self.assertRaises(ValueError):
+            sources(self.fixture)
+
+    def test_reject_prepaid_entry_rights(self):
+        from proof.run import sources
+        from recovery.terminal import right
+        for ordinal in range(5):
+            issued = []
+
+            def prepaid(*args, **kwargs):
+                note = right(*args, **kwargs)
+                if len(issued) == ordinal:
+                    note["paid"] = 1
+                issued.append(note)
+                return note
+
+            with patch("recovery.fixture.right", prepaid):
+                fixture = rehearse()
+            self.assertEqual(len(issued), 5)
+            with self.subTest(ordinal=ordinal), self.assertRaises(ValueError):
+                sources(fixture)
 
     def test_reject_wrong_package(self):
         from proof.run import sources

@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from poseidon_py.poseidon_hash import poseidon_hash_many as poseidon
 
 from scripts.envelope import ROOT, PROFILE, limbs
-from .records import DAY, DOMAIN, POLICY, authenticate, canonical, digest, opened, quote, require, uint
+from .records import DAY, DOMAIN, POLICY, authenticate, canonical, digest, opened, quote, require, uint, verify
 from .receipts import decrypt, fold, path, promised, root
 
 
@@ -80,6 +80,15 @@ def member(fixture, seen):
     require(promise['day'] == s['earning_day'] and promise['leaf'] == digest('intent', intent))
     require(promise['index'] == fixture.index)
     b = authenticate(intent, fixture.spender, fixture.offer, submitted, fixture.epoch)
+    require(len(fixture.owners) == len(fixture.offers) == PROFILE['capacity']['nodes'])
+    require(fixture.owner == fixture.owners[0])
+    rounds = set()
+    for node, (offer, owner) in enumerate(zip(fixture.offers, fixture.owners), 1):
+        terms = verify(offer, owner, 'offer', submitted)
+        require(terms['owner'] == owner[0] and uint(terms['node']) == node)
+        round_id = uint(terms['round'])
+        require(round_id > 0 and round_id not in rounds)
+        rounds.add(round_id)
     q = quote(fixture.offer, fixture.owner, b['amount'], b['day'])
     require(s['earning_day'] == b['day'])
     require(s['offer_root'] == digest('offers', fixture.offers) and fixture.offer == fixture.offers[0])
