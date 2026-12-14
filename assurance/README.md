@@ -34,7 +34,9 @@ These observations apply to model revision `28cb7b2` and experimental profile `l
 | 1 | 832 | 813 | 19 | fail |
 | 2 | 832 | 832 | 0 | pass for this schedule |
 
-The one-slot result is an intentional negative control. The configured single slot cannot meet this load. The two-slot experiment changes only the simulation. The suite prints nearest-rank p50, p95, p99 and maximum nanoseconds for 825 daily samples at each setting. These samples measure debug-build model operations on one machine. They cannot establish a proof deadline. Independent replications, full node and holder capacity, witness retrieval, network traffic, memory, proof size, chain fees and confirmation tails remain unmeasured.
+The one-slot result is an intentional negative control. The [local vault](../protocol/contracts.md) has two prior score slots per close. [Foundry tests](../tests/vault.cairo) check queue order, locked inputs, atomic settlement and overdue decisions with a controlled verifier. The simulation includes corrections in the queue and suspends service for ten days. The vault handles corrections separately and can freeze after two days of overdue work. The simulation therefore establishes no outage tolerance for the contract.
+
+The suite prints nearest-rank p50, p95, p99 and maximum nanoseconds for 825 daily samples at each setting. These samples measure debug-build model operations on one machine. They cannot establish a proof deadline. Independent replications, full node and holder capacity, witness retrieval, network traffic, memory, proof size, chain fees and confirmation tails remain unmeasured.
 
 ## Evidence beyond the model
 

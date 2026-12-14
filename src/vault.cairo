@@ -84,6 +84,7 @@ pub mod GardenVault {
         decided: Map<u32, bool>,
         head: u64,
         tail: u64,
+        locked_tail: u64,
         availability: Map<felt252, u8>,
         spent: Map<felt252, bool>,
         notes: felt252,
@@ -417,7 +418,30 @@ pub mod GardenVault {
             fields.append(kind);
             fields
         }
-        fn vector(self: @ContractState, outcome: Outcome, missed: bool) -> Span<felt252> {
+        fn prior_decisions(self: @ContractState) -> Span<Decision> {
+            let mut batch = array![];
+            let mut index = self.head.read();
+            let end = if self.inbox.read() == 0 {
+                self.tail.read()
+            } else {
+                self.locked_tail.read()
+            };
+            // Each deadline is immutable posting time + GRACE. The scheduled
+            // cutoff also applies to a delayed lock or a day with no lock.
+            let cutoff = self.start() + LOCK + GRACE;
+            while index < end && batch.len() < 2 {
+                let decision = self.decisions.read(index);
+                if decision.deadline >= cutoff {
+                    break;
+                }
+                batch.append(decision);
+                index += 1;
+            };
+            batch.span()
+        }
+        fn vector(
+            self: @ContractState, outcome: Outcome, missed: bool, batch: Span<Decision>,
+        ) -> Span<felt252> {
             let mut fields = self.domain(if missed {
                 2
             } else {
@@ -432,7 +456,6 @@ pub mod GardenVault {
             } else {
                 self.inbox.read()
             };
-            let decision = self.decisions.read(self.head.read());
             fields.append((seq + 1).into());
             fields.append(day.into());
             fields.append(effective.into());
@@ -447,9 +470,22 @@ pub mod GardenVault {
             wide(ref fields, self.receipt_root.read());
             fields.append(self.uncredited.read().into());
             fields.append(self.funding.read().into());
-            wide(ref fields, decision.root);
             let mut reference = array!['PENDING', self.head.read().into()];
-            decision.serialize(ref reference);
+            let mut scores = array!['DECISIONS', batch.len().into()];
+            for decision in batch {
+                (*decision).serialize(ref reference);
+                scores.append(*decision.root);
+            };
+            // Preserve the empty sentinel and single-score encoding.
+            let score_root = match batch.len() {
+                0 => {
+                    reference.append_span(array![0, 0, 0].span());
+                    0
+                },
+                1 => *batch.at(0).root,
+                _ => poseidon_hash_span(scores.span()),
+            };
+            wide(ref fields, score_root);
             wide(ref fields, poseidon_hash_span(reference.span()));
             self.authority.read().serialize(ref fields);
             fields.append(effective.into());
@@ -484,7 +520,8 @@ pub mod GardenVault {
                 self.ledger.read() + imported == outcome.next_ledger_total + outcome.tickets_issued,
                 'liability',
             );
-            let statement = self.vector(outcome, missed);
+            let batch = self.prior_decisions();
+            let statement = self.vector(outcome, missed, batch);
             let hash = self.verify(statement, proof);
             self.certified(hash);
             let seq = self.latest.read();
@@ -515,10 +552,11 @@ pub mod GardenVault {
             self.uncredited.write(0);
             self.funding.write(0);
             self.daily.write(0);
-            if self.head.read() < self.tail.read() {
-                let index = self.head.read();
-                self.settled.write(self.decisions.read(index).day, true);
-                self.head.write(index + 1);
+            for decision in batch {
+                self.settled.write(*decision.day, true);
+            };
+            if !batch.is_empty() {
+                self.head.write(self.head.read() + batch.len().into());
             }
             self.latest.write(sequence);
             self.inbox.write(0);
@@ -662,9 +700,6 @@ pub mod GardenVault {
             self.guard.start();
             if !self.frozen.read() {
                 self.live();
-                assert(
-                    self.inbox.read() == 0 && get_block_timestamp() < self.start() + LOCK, 'locked',
-                );
             }
             assert(get_caller_address() == self.roles.read().issuer, 'issuer');
             let end: u64 = (day.into() + 1_u64) * DAY;
@@ -699,6 +734,7 @@ pub mod GardenVault {
             let now = get_block_timestamp();
             assert(now >= self.start() + LOCK && now < self.start() + LOCK_END, 'lock window');
             assert(self.inbox.read() == 0 && inbox != 0, 'inbox');
+            self.locked_tail.write(self.tail.read());
             self.inbox.write(inbox);
             self.guard.end();
         }
@@ -737,7 +773,7 @@ pub mod GardenVault {
             self.guard.end();
         }
         fn close_statement(self: @ContractState, outcome: Outcome, missed: bool) -> Span<felt252> {
-            self.vector(outcome, missed)
+            self.vector(outcome, missed, self.prior_decisions())
         }
         fn seal(ref self: ContractState, outcome: Outcome, proof: Span<felt252>) {
             self.guard.start();

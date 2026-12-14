@@ -189,6 +189,185 @@ fn approve_hash(t: Test, hash: felt252) {
     start_mock_call(t.verifier, selector!("verify"), hash);
     as_user(t, 500);
 }
+
+// Start day five with days two through four eligible for a final score.
+fn three_prior_days() -> Test {
+    let t = setup();
+    for offset in 1_u64..4 {
+        now(offset * DAY);
+        approve(t, result(0, 0), true);
+        t.vault.catch_up(result(0, 0), array![1].span());
+    };
+    as_user(t, 102);
+    t
+}
+
+fn check_decisions(statement: Span<felt252>, scores: felt252, refs: felt252) {
+    let s: u256 = scores.into();
+    let p: u256 = refs.into();
+    assert_eq!(statement.len(), 53);
+    assert_eq!(
+        statement.slice(34, 4),
+        array![s.low.into(), s.high.into(), p.low.into(), p.high.into()].span(),
+    );
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn two_decisions_settle_atomically_and_excess_retains_priority() {
+    let t = three_prior_days();
+    // Queue order follows finalization, even for simultaneous out-of-order days.
+    t.vault.post_decision(4, 41);
+    t.vault.post_decision(2, 21);
+    t.vault.post_decision(3, 31);
+    assert!(t.safe.post_decision(2, 22).is_err());
+    as_user(t, 101);
+    let deposit = t.vault.deposit(1, 100, 8);
+    now(3 * DAY + 75600);
+    as_user(t, 103);
+    t.vault.lock_inputs(11);
+    let out = result(100, 0);
+    let proof = array![1].span();
+    let statement = t.vault.close_statement(out, false);
+    let due: felt252 = (7 * DAY).into();
+    let scores = poseidon_hash_span(array!['DECISIONS', 2, 41, 21].span());
+    let refs = poseidon_hash_span(array!['PENDING', 0, 4, 41, due, 2, 21, due].span());
+    check_decisions(statement, scores, refs);
+
+    // A certificate and verifier response omitting the second decision cannot
+    // authorize this prefix. A correct response alone lacks the certificate.
+    now(3 * DAY + 79200);
+    let single: u256 = poseidon_hash_span(array!['PENDING', 0, 4, 41, due].span()).into();
+    let mut forged = array![];
+    forged.append_span(statement.slice(0, 34));
+    forged.append_span(array![41, 0, single.low.into(), single.high.into()].span());
+    forged.append_span(statement.slice(38, 15));
+    approve_hash(t, poseidon_hash_span(forged.span()));
+    assert!(t.safe.seal(out, proof).is_err());
+    let digest = poseidon_hash_span(statement);
+    start_mock_call(t.verifier, selector!("verify"), digest);
+    assert!(t.safe.seal(out, proof).is_err());
+    assert_eq!(t.vault.close_statement(out, false), statement);
+    assert_eq!(t.read.status().latest_sequence, 3);
+    assert_eq!(t.read.receipt_status(deposit), 1);
+    assert_eq!(t.vault.custody().deposits, 100);
+    assert_eq!(t.vault.custody().ledger, 0);
+
+    approve_hash(t, digest);
+    t.vault.seal(out, proof);
+    assert!(t.safe.seal(out, proof).is_err());
+    assert_eq!(t.read.receipt_status(deposit), 2);
+    assert_eq!(t.vault.custody().ledger, 100);
+    assert_eq!(t.read.status().next_deadline, 7 * DAY);
+    now(4 * DAY);
+    as_user(t, 102);
+    assert!(t.safe.post_decision(4, 41).is_err());
+    assert!(t.safe.post_decision(2, 21).is_err());
+    t.vault.approve_correction(4, 401, 1, 99);
+    t.vault.approve_correction(2, 201, 1, 99);
+    assert!(t.safe.approve_correction(3, 301, 1, 99).is_err());
+    t.vault.post_decision(5, 51);
+    now(5 * DAY - 1);
+    let next = t.vault.close_statement(out, true);
+    check_decisions(
+        next,
+        poseidon_hash_span(array!['DECISIONS', 2, 31, 51].span()),
+        poseidon_hash_span(array!['PENDING', 2, 3, 31, due, 5, 51, (8 * DAY).into()].span()),
+    );
+    // The third decision's original deadline still wins over a new close.
+    assert!(t.safe.freeze().is_err());
+    now(5 * DAY);
+    approve_hash(t, poseidon_hash_span(next));
+    assert!(t.safe.catch_up(out, proof).is_err());
+    t.vault.freeze();
+    assert!(t.safe.terminal_statement(5, 0, 91, 92).is_err());
+    assert!(t.safe.terminal_statement(2, 0, 91, 92).is_err());
+    let terminal = t.vault.terminal_statement(3, 0, 91, 92);
+    approve_hash(t, poseidon_hash_span(terminal));
+    t.vault.complete_frozen(3, 0, 91, 92, proof);
+    assert!(t.safe.complete_frozen(3, 0, 91, 92, proof).is_err());
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn cutoff_defers_late_decisions_and_catch_up_drains_both() {
+    let t = three_prior_days();
+    let out = result(0, 0);
+    let proof = array![1].span();
+    now(3 * DAY + 75599);
+    t.vault.post_decision(4, 41);
+    now(3 * DAY + 75600);
+    t.vault.post_decision(2, 21);
+    now(3 * DAY + 75601);
+    as_user(t, 103);
+    t.vault.lock_inputs(11);
+    let locked = t.vault.close_statement(out, false);
+    let missed = t.vault.close_statement(out, true);
+    check_decisions(
+        locked, 41, poseidon_hash_span(array!['PENDING', 0, 4, 41, (7 * DAY + 75599).into()].span()),
+    );
+    approve_hash(t, poseidon_hash_span(locked));
+    as_user(t, 102);
+    t.vault.post_decision(3, 31);
+    assert!(t.safe.post_decision(3, 32).is_err());
+    assert_eq!(t.vault.close_statement(out, false), locked);
+    assert_eq!(t.vault.close_statement(out, true), missed);
+    now(3 * DAY + 79200);
+    t.vault.seal(out, proof);
+    assert_eq!(t.read.status().next_deadline, 7 * DAY + 75600);
+    now(4 * DAY);
+    t.vault.approve_correction(4, 401, 1, 99);
+    assert!(t.safe.approve_correction(2, 201, 1, 99).is_err());
+    assert!(t.safe.approve_correction(3, 301, 1, 99).is_err());
+    let next = t.vault.close_statement(out, true);
+    check_decisions(
+        next,
+        poseidon_hash_span(array!['DECISIONS', 2, 21, 31].span()),
+        poseidon_hash_span(
+            array!['PENDING', 1, 2, 21, (7 * DAY + 75600).into(), 3, 31, (7 * DAY + 75601).into()]
+                .span(),
+        ),
+    );
+    now(5 * DAY);
+    // No lock was submitted for this missed close.
+    t.vault.post_decision(5, 51);
+    assert_eq!(t.vault.close_statement(out, true), next);
+    assert!(t.safe.catch_up(out, proof).is_err());
+    approve_hash(t, poseidon_hash_span(next));
+    t.vault.catch_up(out, proof);
+    assert!(t.safe.catch_up(out, proof).is_err());
+    as_user(t, 102);
+    t.vault.approve_correction(2, 201, 1, 99);
+    t.vault.approve_correction(3, 301, 1, 99);
+    assert!(t.safe.approve_correction(5, 501, 1, 99).is_err());
+    check_decisions(
+        t.vault.close_statement(out, false),
+        51,
+        poseidon_hash_span(array!['PENDING', 3, 5, 51, (9 * DAY).into()].span()),
+    );
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn missed_lock_keeps_the_empty_prefix_at_the_cutoff() {
+    let t = three_prior_days();
+    let out = result(0, 0);
+    now(3 * DAY + 75600);
+    let empty = t.vault.close_statement(out, true);
+    t.vault.post_decision(2, 21);
+    now(4 * DAY);
+    assert_eq!(t.vault.close_statement(out, true), empty);
+    approve_hash(t, poseidon_hash_span(empty));
+    t.vault.catch_up(out, array![1].span());
+    as_user(t, 102);
+    assert!(t.safe.approve_correction(2, 201, 1, 99).is_err());
+    check_decisions(
+        t.vault.close_statement(out, false),
+        21,
+        poseidon_hash_span(array!['PENDING', 0, 2, 21, (7 * DAY + 75600).into()].span()),
+    );
+}
+
 #[feature("safe_dispatcher")]
 fn ticket_test(after: bool) {
     let t = setup();

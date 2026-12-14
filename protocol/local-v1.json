@@ -5,7 +5,7 @@
   "chain": "SN_SEPOLIA",
   "asset": {"abi": "abi/v0.1.0/TestAsset.json", "decimals": 6, "supply": "1000000000"},
   "fixture": "model/fixtures/inputs.json",
-  "capacity": {"nodes": 2, "holders": 3, "slots": 8, "prior_awards": 1},
+  "capacity": {"nodes": 2, "holders": 3, "slots": 8, "prior_awards": 2},
   "policy": {"version": 1, "payback_bps": 2000, "fee_min_bps": 800, "fee_max_bps": 2000},
   "seconds": {
     "utc_day": 86400,

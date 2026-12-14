@@ -27,7 +27,7 @@ The command checks the signed entry, member receipt and encrypted opening, then 
 
 The synthetic entry close allocates fees to the opening holders. The incoming holder has 85,000 redeemable units at the next opening. The next day's score earns that holder 50,000 units, even after a transfer. At day 122 the holder can have received 15,024 units in total. In a separate freeze branch, collection of a 12,000-unit ticket and withdrawal of 8,000 cash leave exactly 100,335,000 units in custody.
 
-One daily completion slot leaves 19 eligible decisions waiting in the 825-day stress case. Two slots clear that particular schedule. The provisional vault still has one. Accounting timings do not measure proof capacity or finality.
+One daily completion slot leaves 19 eligible decisions waiting in the 825-day accounting simulation. Two slots clear that particular schedule. The provisional vault takes up to two prior scores per close in posting order. Its freeze deadlines still apply during an outage. The simulation does not measure proof capacity or finality.
 
 A passing local workflow does not establish censorship resistance, anonymity, security against an active operator, long-term availability or suitability for real value. Two of three replicated-share operators can reconstruct private inputs. Token transfers may disclose the amount, timing and participants. Keep all keys, archives, private inputs and proof setup material out of version control and logs.
 

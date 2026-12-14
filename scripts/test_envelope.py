@@ -1,11 +1,15 @@
 import unittest
 
-from envelope import FIELDS, LIMITS, decode, encode, limbs
+from envelope import FIELDS, LIMITS, PROFILE, decode, encode, limbs
 
 
 class EncodingTests(unittest.TestCase):
     def setUp(self):
         self.example = {k: "1" for k, _ in FIELDS}
+
+    def test_local_decision_slots(self):
+        self.assertEqual(PROFILE["capacity"]["prior_awards"], 2)
+        self.assertEqual(len(limbs(self.example)), 53)
 
     def test_word_boundaries(self):
         for value in (0, 1, 1 << 128, (1 << 256) - 1):
