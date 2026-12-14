@@ -1,4 +1,4 @@
-"""One local holder proves two withdrawals from a seeded frozen grant."""
+"""Prove award completion and two withdrawals on the same frozen vault."""
 import json
 from pathlib import Path
 import shutil
@@ -9,7 +9,7 @@ from poseidon_py.poseidon_hash import poseidon_hash_many as poseidon
 from integration.records import DAY, digest, require
 from recovery.archive import Archive, Replica, restore
 from scripts.envelope import ROOT
-from .roots import commit, split
+from .roots import SCALAR_MODULUS, commit, split
 from .run import cairo, compile_entry, decimal, execute, setup
 
 
@@ -27,7 +27,34 @@ def marker(note):
     return split(commit([7, note["serial"], domain()[2], 1]))[0]
 
 
-def issue(grant, view, secret):
+def tag(value):
+    return int.from_bytes(value.encode("ascii"), "big")
+
+
+def pairwise(values):
+    return [limb for value in values for limb in split(value)]
+
+
+def terminal(files, archive, authority, previous):
+    """The issuer authenticates the snapshot, chosen quorum and score binding."""
+    vector = list(map(int, json.loads(files['public0.json'])))
+    context, budget = files['context'], 100000000
+    require(len(vector) == 14 and all(0 <= x < SCALAR_MODULUS for x in vector))
+    require(vector[9:11] == [1, 2] and vector[11:] == [budget, *split(context)])
+    require(vector[7] == previous and 0 < archive < 2**256)
+    key = poseidon([tag("RECEIPT"), 1, 2, 101, 2, 7])
+    prefix = poseidon([tag("PREFIX"), 0, key, 101, budget, 2, 1, 3, tag("REWARD"), 3])
+    # The reserve missed the day-three seal and is still unimported.
+    fields = [tag("VAULT"), 1, tag("SN_SEPOLIA"), 0, 1, 0, 2, 0, 42, 0, 1, 7,
+              0, 0, *split(authority), prefix, 3, 31, 0, 32, 0, 33, 0, 3]
+    deadline = 9 * DAY
+    decision = poseidon([tag("AWARD_INPUTS"), *fields, deadline, *pairwise(vector[8:])])
+    masked = poseidon([tag("MASKED"), *pairwise(vector[:7])])
+    root = poseidon([tag("AWARD_OUTPUTS"), decision, masked, *split(previous), *split(archive)])
+    return masked, [*fields, decision, deadline, budget, *split(root), *split(archive)]
+
+
+def issue(grant, view, secret, files, archive):
     trace = json.loads((ROOT / "model/fixtures/expected.json").read_bytes())["rehearsal"]
     amount = int(trace["awards"][3])
     partial = int(trace["vested"][trace["days"].index("122")])
@@ -44,17 +71,21 @@ def issue(grant, view, secret):
     core = digest("partial", [previous, marker(note), partial, child])
     saved = Archive.publish(core, {3: {"grant": change}}, {3: view.public_key()}, replicas,
                             trusted=tuple(r.public for r in replicas))
-    base = domain() + split(previous)
-    first = (base + [0] + split(authority) + [1, marker(note), 71, partial] +
+    masked, award = terminal(files, archive, authority, previous)
+    anchor = poseidon([tag("AWARD"), 0, poseidon(award)])
+    # No sealed day before this freeze. Both the sequence and checkpoint are zero.
+    base = domain() + [0, 0]
+    first = (base + [anchor] + split(authority) + [0, marker(note), 71, partial] +
              split(child) + split(saved.digest) + [126 * DAY])
     # Restore only the authenticated ciphertext before constructing the final input.
     recovered = restore(saved, replicas[1:], view)["grant"]
     require(commitment(recovered) == child)
     digest1 = poseidon(first)
-    notes = poseidon([int.from_bytes(b"CHANGE", "big"), 0, *split(child), digest1])
-    second = (base + [notes] + split(authority) + [1, marker(recovered), 71, amount - partial] +
+    notes = poseidon([tag("CHANGE"), anchor, *split(child), digest1])
+    second = (base + [notes] + split(authority) + [0, marker(recovered), 71, amount - partial] +
               [0, 0, 0, 0, 410 * DAY])
-    return [(first, note, secret, 0), (second, recovered, secret, digest1)]
+    return award, [(first, note, secret, [0, masked, *award]),
+                   (second, recovered, secret, [digest1, anchor])]
 
 
 def generate(work, sample, number):
@@ -99,8 +130,8 @@ def generate(work, sample, number):
     return words, prior
 
 
-def verify_claims(grant, view, secret):
-    """Run both payments on a separate, seeded single-grant vault in Foundry."""
+def verify_claims(grant, view, secret, files, archive):
+    """Complete funding and pay the verified third award on a frozen test vault."""
     modules = Path(shutil.which("circom2")).parent.parent
     with TemporaryDirectory(prefix="grant-spend-") as directory:
         work = Path(directory)
@@ -108,9 +139,15 @@ def verify_claims(grant, view, secret):
         require(circuit == "9d0899fabe544b455a9e5b4bd5c5ca3916c505316d8b367d8070c6cb0eed56be")
         key = setup(work, power=12)
         print(f"Grant R1CS sha256 {circuit}, disposable VK sha256 {key}", flush=True)
+        award, samples = issue(grant, view, secret, files, archive)
+        terminal_dir = work / "award"
+        terminal_dir.mkdir()
+        for name in ("proof0.json", "public0.json", "vk.json"):
+            (terminal_dir / name).write_bytes(files[name])
         trials = []
-        for index, sample in enumerate(issue(grant, view, secret)):
+        for index, sample in enumerate(samples):
             words, prior = generate(work, sample, index)
-            trials.append((work, words, [prior]))
+            trials.append((work, words, prior))
+        trials.append((terminal_dir, award, []))
         cairo(work, trials, grant=True)
-        print("A separate frozen test vault paid 15024 and 34976 exactly once.", flush=True)
+        print("The frozen vault imported 100000000 once and paid 15024 and 34976 from its verified award.", flush=True)

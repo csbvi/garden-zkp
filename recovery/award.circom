@@ -34,10 +34,11 @@ template Award() {
     signal input scores[2];
     signal input scoreSalt;
     signal input pads[7];
+    signal input serial;
     signal input left[4];
     signal input right[4];
-    // Seven independently masked values and a binding to the three sources.
-    signal output result[8];
+    // Masked values, the third grant commitment and a binding to all sources.
+    signal output result[9];
 
     // Strictly ordered pairs (1,2), (1,3), (2,3).
     (facts[0]-1) * (facts[0]-2) === 0;
@@ -61,7 +62,8 @@ template Award() {
     decision.inputs[1] <== scoreSalt;
     decision.inputs[2] <== scores[0];
     decision.inputs[3] <== scores[1];
-    component mask = Poseidon(8);
+    component mask = Poseidon(9);
+    mask.inputs[8] <== serial;
     mask.inputs[0] <== 12;
     for (var i=0; i<7; i++) mask.inputs[i+1] <== pads[i];
     component binding = Poseidon(7);
@@ -70,7 +72,7 @@ template Award() {
     binding.inputs[2] <== decision.out;
     binding.inputs[3] <== mask.out;
     for (var i=2; i<5; i++) binding.inputs[i+2] <== facts[i];
-    result[7] <== binding.out;
+    result[8] <== binding.out;
 
     component budget = Unsigned(64);
     budget.x <== facts[2];
@@ -106,6 +108,17 @@ template Award() {
         share[i].d <== supply;
         result[i] <== share[i].q + pads[i];
     }
+    // Commit the same entitlement consumed by the holder-local circuit.
+    // Start and duration belong to this fixed day-three policy.
+    component grant = Poseidon(7);
+    grant.inputs[0] <== 10;
+    grant.inputs[1] <== 3;
+    grant.inputs[2] <== serial;
+    grant.inputs[3] <== share[2].q;
+    grant.inputs[4] <== 0;
+    grant.inputs[5] <== 345600;
+    grant.inputs[6] <== 406;
+    result[7] <== grant.out;
     result[3] <== award[0].q - pot.q + pads[3];
     result[4] <== award[1].q + pads[4];
     result[5] <== budget.x - award[0].q - award[1].q + pads[5];

@@ -21,7 +21,7 @@ from integration.receipts import fold, root
 from integration.records import DAY, digest, require
 from recovery.archive import restore
 from recovery.fixture import rehearse
-from .custody import install_custody_test
+from .custody import install_custody_test, install_award_verifier
 from .roots import EntryBinding, public_words, split
 
 HERE = Path(__file__).resolve().parent
@@ -215,15 +215,23 @@ def cairo(work, trials, *, grant=False):
     with manifest.open("a") as file:
         file.write('\n[tool.scarb]\nallow-prebuilt-plugins = ["snforge_std"]\n')
     install_custody_test(verifier, grant=grant)
-    if not grant:
+    if grant:
+        require(len(trials) == 3)
+        award = trials[2][0]
+        execute(award, "garaga", "gen", "--system", "groth16", "--vk", "vk.json",
+                "--project-name", "local_award")
+        install_award_verifier(verifier, award / "local_award")
+    else:
         shutil.copyfile(HERE / "verify.cairo", tests / "test_contract.cairo")
     for i, (directory, expected, prefix) in enumerate(trials):
-        if grant:
-            require(len(expected) == 26 and len(prefix) == 1)
+        if grant and i == 2:
+            require(len(expected) == 32 and not prefix)
+        elif grant:
+            require(len(expected) == 26 and len(prefix) == (34 if i == 0 else 2))
         else:
             require(not prefix and len(expected) == 53 and all(0 <= word < 2**128 for word in expected))
         (tests / f"expected{i}.txt").write_text("".join(f"{v:#x}\n" for v in expected))
-        index = i if grant else 0
+        index = i if grant and i < 2 else 0
         execute(directory, "garaga", "calldata", "--system", "groth16", "--vk", "vk.json",
                 "--proof", f"proof{index}.json", "--public-inputs", f"public{index}.json",
                 "--format", "snforge", "--output-path", tests)

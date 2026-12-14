@@ -288,7 +288,7 @@ class Recovery(unittest.TestCase):
             public = list(map(int, json.loads((work / 'public0.json').read_text())))
             self.assertEqual(public, [*masked, binding, 1, 2, budget, 911, 1213])
             self.assertTrue(set(public).isdisjoint([*scores, *expected[0]]))
-            history.append(public[:8])
+            history.append(public[:9])
             return masked
 
         with patch('recovery.award._verify', check_public), patch('recovery.award.share', wraps=share) as source:
@@ -299,6 +299,7 @@ class Recovery(unittest.TestCase):
         self.assertTrue(all(a != b for a, b in zip(*history, strict=True)))
         self.assertEqual(source.call_count, 2)
         first, second = [call.args[3] for call in source.call_args_list]
+        self.assertNotEqual(first['serial'], second['serial'])
         self.assertTrue(first['scoreSalt'] != second['scoreSalt'])
         self.assertTrue(all(a != b for a, b in zip(first['pads'], second['pads'], strict=True)))
 

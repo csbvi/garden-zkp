@@ -80,7 +80,8 @@ def run(verify_entry):
     reserve = vault.budget
     refuse(lambda: vault.complete(sim.backups[:1], decision), "one successor")
     check(vault.budget == reserve and vault.settled is None, "lost pending award")
-    issued = vault.complete(sim.backups[:2], decision)
+    public_proof = {}
+    issued = vault.complete(sim.backups[:2], decision, public_proof=public_proof)
     refuse(lambda: vault.complete(sim.backups, decision), "late award replay")
     check(vault.budget == vault.carry == vault.residue == 0, "award reserve mismatch")
     # Model order is first owner, three LP holders, second owner.
@@ -93,8 +94,8 @@ def run(verify_entry):
     grant = opening["rights"][0]
     total = int(expected["awards"][3])
     check(grant["amount"] == total and grant["start"] == 4 * DAY, "late award mismatch")
-    # Seed the separate claim harness with this actual restored grant.
-    verify_claims(grant, keys.view, holder_secret)
+    # The award verifier and both spend proofs must agree on the restored note.
+    verify_claims(grant, keys.view, holder_secret, public_proof, issued.digest)
     partial = int(expected["vested"][expected["days"].index("122")])
     child = vault.spend(opening, grant, authorize(keys, grant, partial), 126 * DAY)
     change = restore(child, sim.replicas, keys.view)

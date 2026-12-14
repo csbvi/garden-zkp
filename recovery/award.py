@@ -59,9 +59,9 @@ def _verify(work, facts, binding):
     for i in range(3):
         public = f'public{i}.json'
         vector = json.loads((work / public).read_text())
-        require(len(vector) == 13 and vector[7:] == list(map(str, [binding, *facts])))
-        values = [int(word) for word in vector[:7]]
-        require(vector[:7] == list(map(str, values)) and all(0 <= v < PRIME for v in values))
+        require(len(vector) == 14 and vector[8:] == list(map(str, [binding, *facts])))
+        values = [int(word) for word in vector[:8]]
+        require(vector[:8] == list(map(str, values)) and all(0 <= v < PRIME for v in values))
         require(masked is None or masked == values)
         verified = execute(work, 'snarkjs', 'groth16', 'verify', 'vk.json', public, f'proof{i}.json')
         require('OK!' in verified)
@@ -69,7 +69,7 @@ def _verify(work, facts, binding):
     return masked
 
 
-def prove(pinned, backups, scores, budget, context, *, keys=None):
+def prove(pinned, backups, scores, budget, context, *, keys=None, serial=None, public_proof=None):
     """Verify a fresh REP3 proof before making grant amounts available to the driver."""
     (i, first), (j, second) = select(pinned, backups)
     require(len(scores) == 2)
@@ -79,7 +79,8 @@ def prove(pinned, backups, scores, budget, context, *, keys=None):
     salt = randbelow(PRIME)
     pads = [randbelow(PRIME) for _ in range(7)]
     decision = commit([11, salt, *scores])
-    mask = commit([12, *pads])
+    serial = randbelow(2**128) if serial is None else uint(serial, 128)
+    mask = commit([12, *pads, serial])
     binding = commit([5, basis, decision, mask, *facts[2:]])
     with (prepare() if keys is None else nullcontext(keys)) as prepared, \
             TemporaryDirectory(prefix='award-') as directory:
@@ -89,7 +90,7 @@ def prove(pinned, backups, scores, budget, context, *, keys=None):
         _split(work, facts, 'left', basis, first)
         _split(work, facts, 'right', basis, second)
         with _source(work) as source:
-            share(source, {'facts': facts}, 'award', dict(scores=scores, scoreSalt=salt, pads=pads))
+            share(source, {'facts': facts}, 'award', dict(scores=scores, scoreSalt=salt, pads=pads, serial=serial))
         merge(work, 'award')
         network(work)
         three(work, lambda n: ['generate-witness', '--input', f'in{n}', '--out', f'w{n}',
@@ -97,7 +98,12 @@ def prove(pinned, backups, scores, budget, context, *, keys=None):
         three(work, lambda n: ['generate-proof', 'groth16', '--witness', f'w{n}', '--out',
                                f'proof{n}.json', '--zkey', 'close.zkey', '--public-input',
                                f'public{n}.json'])
-        masked = _verify(work, facts, binding)
-    values = [uint((word-pad) % PRIME) for word, pad in zip(masked, pads, strict=True)]
-    require(sum(values) == budget)
+        verified = _verify(work, facts, binding)
+        values = [uint((word-pad) % PRIME) for word, pad in zip(verified[:7], pads, strict=True)]
+        require(sum(values) == budget)
+        require(verified[7] == commit([10, 3, serial, values[2], 0, 345600, 406]))
+        if public_proof is not None:
+            for name in ('proof0.json', 'public0.json', 'vk.json'):
+                public_proof[name] = (work / name).read_bytes()
+            public_proof['context'] = context
     return values[:5], values[5], values[6]

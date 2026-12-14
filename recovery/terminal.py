@@ -174,7 +174,7 @@ class Terminal:
             self.ledger -= x
         return child
 
-    def complete(self, backups, evidence, adjustment=None):
+    def complete(self, backups, evidence, adjustment=None, *, public_proof=None):
         from .award import prove
 
         require(self.frozen)
@@ -199,8 +199,14 @@ class Terminal:
             uint(self.ledger + self.tickets + budget)
         tag = ['award', commitment, budget, origin, funding]
         context = digest('terminal', [self.base.digest, self.epoch, tag])
-        grants, carry, residue = prove(self.pinned, backups, scores, budget, context, keys=self.award_keys)
-        result = self._append(tag, grant_entries(grants, origin), self.replicas)
+        serial = token_hex(16)
+        grants, carry, residue = prove(self.pinned, backups, scores, budget, context,
+                                       keys=self.award_keys, serial=int(serial, 16),
+                                       public_proof=public_proof)
+        entries = grant_entries(grants, origin)
+        if grants[2]:
+            entries[3]['rights'][0]['serial'] = serial
+        result = self._append(tag, entries, self.replicas)
         self.roots[result.root] = result
         self.carry += carry
         self.residue += residue
