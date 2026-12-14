@@ -48,7 +48,7 @@ The constructor rejects other networks. The contract exposes standard [OpenZeppe
 
 ## Asset and vault verification
 
-Use Scarb 2.18.0, Starknet Foundry 0.59.0, Universal Sierra Compiler 2.11.0 and Python 3.10 or later. Keep the lockfile unchanged during verification.
+Use Scarb 2.22.0, Starknet Foundry 0.65.0, Universal Sierra Compiler 2.12.0 and Python 3.10 or later. Keep the lockfile unchanged during verification.
 
 ```sh
 scarb fmt --check
