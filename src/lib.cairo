@@ -35,3 +35,7 @@ pub mod TestAsset {
         self.units.mint(recipient, ISSUANCE);
     }
 }
+
+pub mod protocol;
+pub mod reader;
+pub mod vault;
