@@ -45,3 +45,6 @@ jobs:
       - run: cargo +1.96.0 clippy --locked --all-targets -- -D warnings
       - run: cargo +1.96.0 test --locked
       - run: cargo +1.96.0 run --locked --quiet | cmp - fixtures/expected.json
+      - name: Compare independent arithmetic and 825-day histories
+        working-directory: .
+        run: rustup run 1.96.0 python3 -B assurance/verify.py
