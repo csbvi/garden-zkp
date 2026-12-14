@@ -54,7 +54,6 @@ enum Phase {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Round {
     node: Id,
-    owner: Id,
     seed: Id,
     bps: u16,
     phase: Phase,
@@ -62,6 +61,7 @@ struct Round {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Serialize, serde::Deserialize))]
 pub enum Action {
     Seed,
     Enter,
@@ -71,6 +71,7 @@ pub enum Action {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Serialize, serde::Deserialize))]
 pub struct Order {
     pub id: Id,
     pub who: Id,
@@ -135,7 +136,14 @@ impl Grant {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+struct Eligibility {
+    owner: Id,
+    round: Option<Id>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Snapshot {
+    eligible: Map<Id, Eligibility>,
     rounds: Map<Id, Round>,
     budget: Amount,
 }
@@ -176,6 +184,7 @@ pub struct Ledger {
     deposits: Map<Id, (Id, Amount)>,
     funding: Balances,
     rounds: Map<Id, Round>,
+    eligible: Map<Id, Eligibility>,
     used_rounds: BTreeSet<Id>,
     epochs: Map<Id, Id>,
     cash: Balances,
@@ -207,6 +216,7 @@ impl Ledger {
             deposits: Map::new(),
             funding: Map::new(),
             rounds: Map::new(),
+            eligible: Map::new(),
             used_rounds: BTreeSet::new(),
             epochs: Map::new(),
             cash: Map::new(),
@@ -315,8 +325,11 @@ impl Ledger {
                     l.deposits.insert(id, (who, amount));
                 }
                 Purpose::Reward(day) => {
-                    if day < l.day {
+                    if day != l.day {
                         return Err("day");
+                    }
+                    if l.eligible.is_empty() {
+                        return Err("population");
                     }
                     l.funding.insert(id, amount);
                 }
@@ -372,20 +385,47 @@ impl Ledger {
     fn settled(&self, day: u32) -> bool {
         self.history.get(&day).is_some_and(|s| s.budget > 0) && !self.pending.contains_key(&day)
     }
-    pub fn offer(&mut self, node: Id, round: Id, owner: Id, bps: u16, seed: Id) -> Result<()> {
+    fn rewards(&self) -> impl Iterator<Item = Id> + '_ {
+        self.funding
+            .keys()
+            .copied()
+            .filter(|id| self.receipts[id].0 == Purpose::Reward(self.day))
+    }
+    fn editable(&self) -> Result<()> {
         self.live()?;
+        if self.rewards().next().is_some() {
+            return Err("locked");
+        }
+        Ok(())
+    }
+    pub fn register(&mut self, node: Id, owner: Id) -> Result<()> {
+        self.editable()?;
+        let current = self
+            .eligible
+            .entry(node)
+            .or_insert(Eligibility { owner, round: None });
+        if current.owner != owner {
+            return Err("owner");
+        }
+        Ok(())
+    }
+    pub fn offer(&mut self, node: Id, round: Id, owner: Id, bps: u16, seed: Id) -> Result<()> {
+        self.editable()?;
         duration(bps)?;
-        if self.rounds.values().any(|r| r.node == node) {
+        if self.eligible.get(&node).is_some_and(|e| e.round.is_some()) {
             return Err("live");
         }
-        if !self.used_rounds.insert(round) {
+        // Zero denotes absence of an offer in the grant preimage.
+        if round == 0 || self.used_rounds.contains(&round) {
             return Err("round");
         }
+        self.register(node, owner)?;
+        self.eligible.get_mut(&node).ok_or("node")?.round = Some(round);
+        self.used_rounds.insert(round);
         self.rounds.insert(
             round,
             Round {
                 node,
-                owner,
                 seed,
                 bps,
                 phase: Phase::Seeding,
@@ -400,11 +440,12 @@ impl Ledger {
         Ok(())
     }
     pub fn retire(&mut self, round: Id) -> Result<()> {
-        self.live()?;
+        self.editable()?;
         let r = self.rounds.get(&round).ok_or("round")?;
         if r.phase != Phase::Closing || !r.lp.is_empty() {
             return Err("encumbered");
         }
+        self.eligible.get_mut(&r.node).ok_or("node")?.round = None;
         self.rounds.remove(&round);
         Ok(())
     }
@@ -446,39 +487,40 @@ impl Ledger {
                 l.distribute(day, round, &opening[&round], Source::Fee, pot, None)?;
             }
             // The lowest receipt ID anchors all confirmed funding for this day.
-            let receipts: Vec<_> = l
-                .funding
-                .keys()
-                .copied()
-                .filter(|id| l.receipts[id].0 == Purpose::Reward(day))
-                .collect();
-            if receipts.first().copied() != funding {
+            if l.rewards().next() != funding {
                 return Err(if funding.is_none() {
                     "unimported"
                 } else {
                     "funding"
                 });
             }
-            let mut imported = 0;
-            for id in receipts {
-                imported = sum([imported, l.funding.remove(&id).ok_or("funding")?])?;
-            }
-            let budget = sum(l.carry.values().copied().chain([imported]))?;
-            l.carry.clear();
-            if budget > 0 {
-                l.pending.insert(day, budget);
-            }
-            l.history.insert(
-                day,
-                Snapshot {
-                    rounds: limits.rounds,
-                    budget,
-                },
-            );
+            l.reserve(limits.rounds)?;
             l.day = day.checked_add(1).ok_or("overflow")?;
             l.clock = DAY * u64::from(l.day);
             Ok(results)
         })
+    }
+    // Both normal and terminal closes consume this day's complete funding
+    // before anyone can spend against the successor or exit principal.
+    fn reserve(&mut self, rounds: Map<Id, Round>) -> Result<()> {
+        let ids: Vec<_> = self.rewards().collect();
+        let mut budget = sum(self.carry.values().copied())?;
+        self.carry.clear();
+        for id in ids {
+            budget = sum([budget, self.funding.remove(&id).ok_or("funding")?])?;
+        }
+        if budget > 0 {
+            self.pending.insert(self.day, budget);
+        }
+        self.history.insert(
+            self.day,
+            Snapshot {
+                eligible: self.eligible.clone(),
+                rounds,
+                budget,
+            },
+        );
+        Ok(())
     }
     fn slot(&mut self, o: Order, limits: &mut Limits) -> Result<()> {
         self.authorize(o.who, o.epoch, o.id)?;
@@ -556,6 +598,20 @@ struct Limits {
 mod tests;
 
 impl Ledger {
+    /// Look up the historical owner award even when a node had no offer.
+    pub fn owner_award(&self, day: u32, node: Id, adj: Option<Id>) -> Option<Grant> {
+        let e = self.history.get(&day)?.eligible.get(&node)?;
+        self.grants
+            .get(&grant_id(
+                day,
+                node,
+                e.round.unwrap_or(0),
+                Source::Owner,
+                e.owner,
+                adj,
+            ))
+            .copied()
+    }
     pub fn award(
         &self,
         day: u32,
@@ -588,7 +644,7 @@ impl Ledger {
             amount,
             paid: 0,
             close: (u64::from(day) + 1) * DAY,
-            days: duration(bps)?,
+            days: bps.map(duration).transpose()?.unwrap_or(800),
         };
         if self.grants.insert(id, g).is_some() {
             return Err("duplicate_grant");
@@ -613,7 +669,7 @@ impl Ledger {
             day,
             round,
             node: r.node,
-            bps: r.bps,
+            bps: Some(r.bps),
             source,
             adj,
         };
@@ -661,40 +717,43 @@ impl Ledger {
         if adj.is_none() && snapshot.budget != budget {
             return Err("budget");
         }
-        if points.windows(2).any(|w| w[0].0 >= w[1].0) {
+        if points
+            .iter()
+            .map(|p| p.0)
+            .ne(snapshot.eligible.keys().copied())
+        {
             return Err("population");
         }
-        let scores: Map<Id, u32> = points.iter().copied().collect();
-        if scores.len() != points.len() || scores.len() != snapshot.rounds.len() {
-            return Err("population");
-        }
-        let total = sum(scores.values().copied().map(u64::from))?;
+        let total = sum(points.iter().map(|(_, score)| u64::from(*score)))?;
         let mut rest = budget;
-        for (round, r) in snapshot.rounds {
-            let score = scores.get(&r.node).ok_or("population")?;
+        for &(node, score) in points {
             if total == 0 {
-                continue;
+                break;
             }
-            let gross = ratio(budget, u64::from(*score), total)?;
+            let gross = ratio(budget, u64::from(score), total)?;
             rest -= gross;
-            let pot = if r.lp.is_empty() {
-                0
+            let e = &snapshot.eligible[&node];
+            let round = e.round.unwrap_or(0);
+            let offer = snapshot.rounds.get(&round);
+            let pot = if let Some(r) = offer.filter(|r| !r.lp.is_empty()) {
+                let pot = ratio(gross, u64::from(self.payback), 10000)?;
+                self.distribute(day, round, r, Source::Payback, pot, adj)?;
+                pot
             } else {
-                ratio(gross, u64::from(self.payback), 10000)?
+                0
             };
             self.issue(
                 Basis {
                     day,
                     round,
-                    node: r.node,
-                    bps: r.bps,
+                    node,
+                    bps: offer.map(|r| r.bps),
                     source: Source::Owner,
                     adj,
                 },
-                r.owner,
+                e.owner,
                 gross - pot,
             )?;
-            self.distribute(day, round, &r, Source::Payback, pot, adj)?;
         }
         if rest > 0 {
             self.carry.insert((day, adj), rest);
@@ -774,8 +833,11 @@ impl Ledger {
     }
     pub fn freeze(&mut self) -> Result<()> {
         self.live()?;
-        self.frozen = true;
-        Ok(())
+        self.atomic(|l| {
+            l.reserve(l.rounds.clone())?;
+            l.frozen = true;
+            Ok(())
+        })
     }
     pub fn exit(
         &mut self,
@@ -813,7 +875,7 @@ struct Basis {
     day: u32,
     round: Id,
     node: Id,
-    bps: u16,
+    bps: Option<u16>,
     source: Source,
     adj: Option<Id>,
 }
