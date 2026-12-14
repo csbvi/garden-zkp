@@ -95,11 +95,11 @@ def compile_entry(work, modules):
     return sha256((work / "close.r1cs").read_bytes()).hexdigest()
 
 
-def setup(work):
+def setup(work, *, power=13):
     def entropy():
         return secrets.token_hex(32).encode() + b"\n"
 
-    execute(work, "snarkjs", "powersoftau", "new", "bn128", "13", "zero.ptau")
+    execute(work, "snarkjs", "powersoftau", "new", "bn128", str(power), "zero.ptau")
     execute(work, "snarkjs", "powersoftau", "contribute", "zero.ptau", "one.ptau", data=entropy())
     execute(work, "snarkjs", "powersoftau", "prepare", "phase2", "one.ptau", "p2.ptau", timeout=600)
     execute(work, "snarkjs", "groth16", "setup", "close.r1cs", "p2.ptau", "pre.zkey")

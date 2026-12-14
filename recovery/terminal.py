@@ -11,7 +11,6 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from integration.records import (DAY, PROFILE, canonical, digest, opened, record,
                                  require, sign, uint, verify_score)
 from .archive import Archive, identity
-from .shares import recover
 from poseidon_py.poseidon_hash import poseidon_hash_many
 
 
@@ -57,7 +56,7 @@ def rotation(keys, challenge):
 class Terminal:
     """One bounded rehearsal with a single exit subject (holder 3)."""
 
-    def __init__(self, base, replicas, authority, views, pinned, issuer, treasury, observer, ledger, tickets, budget, *, settled=None):
+    def __init__(self, base, replicas, authority, views, pinned, issuer, treasury, observer, ledger, tickets, budget, *, settled=None, award_keys=None):
         self.base, self.replicas = base, replicas
         self.roots = {base.root: base}
         self.views = dict(views)
@@ -71,6 +70,7 @@ class Terminal:
         self.carry = self.residue = 0
         self.spent, self.adjustments, self.funding = set(), set(), set()
         self.settled = settled
+        self.award_keys = award_keys
         self.activation = (5 if settled is not None else 4) * DAY
         self.due = self.activation + DAY + PROFILE['seconds']['freeze_grace']
         self.frozen = False
@@ -175,6 +175,8 @@ class Terminal:
         return child
 
     def complete(self, backups, evidence, adjustment=None):
+        from .award import prove
+
         require(self.frozen)
         signed, openings = evidence
         info = signed['body']
@@ -186,7 +188,7 @@ class Terminal:
         if adjustment is None:
             require(self.settled is None)
             budget = self.budget
-            origin = 0
+            origin = funding = 0
         else:
             body = opened(adjustment, self.treasury, 'correction')
             require(self.settled == commitment == body['basis'] and body['day'] == 3)
@@ -195,9 +197,10 @@ class Terminal:
             budget = uint(body['amount'])
             require(budget > 0 and self.unimported.get(funding) == (commitment, origin, budget))
             uint(self.ledger + self.tickets + budget)
-        positions = recover(3, self.pinned, backups)
-        entries, carry, residue = allocate(positions, scores, budget, origin)
-        result = self._append(['award', commitment, budget, origin], entries, self.replicas)
+        tag = ['award', commitment, budget, origin, funding]
+        context = digest('terminal', [self.base.digest, self.epoch, tag])
+        grants, carry, residue = prove(self.pinned, backups, scores, budget, context, keys=self.award_keys)
+        result = self._append(tag, grant_entries(grants, origin), self.replicas)
         self.roots[result.root] = result
         self.carry += carry
         self.residue += residue
@@ -217,14 +220,10 @@ def fold_package(package):
     return fold(digest('entitlement', note), package['who']-1, package['path'])
 
 
-def allocate(positions, scores, budget, origin):
-    total = sum(scores)
-    a, b = [budget*x//total if total else 0 for x in scores]
-    pot = a*PROFILE['policy']['payback_bps']//10000
-    grants = [pot*x//sum(positions) for x in positions] + [a-pot, b]
+def grant_entries(grants, origin):
     entries = {}
     for who, value in enumerate(grants, 1):
         note = right('grant', value, start=4*DAY, duration=800 if who == 5 else 406,
                      source='owner' if who > 3 else 'payback', adjustment=origin)
         entries[who] = dict(rights=[note] if value else [])
-    return entries, budget-a-b, pot-sum(grants[:3])
+    return entries

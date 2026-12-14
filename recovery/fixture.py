@@ -9,7 +9,7 @@ from integration.fixture import rehearse as intake
 from integration.records import DAY, PROFILE, Account, Scores, digest, record, require, sign
 from scripts.envelope import ROOT
 from .archive import Archive, Replica, identity
-from .terminal import Keys, Terminal, right, allocate
+from .terminal import Keys, Terminal, right, grant_entries
 from .shares import preserve
 
 
@@ -53,7 +53,16 @@ def rehearse(*, index=2, bind=None):
     return f
 
 
-def outage(*, settled=False, before_disconnect=None, bind=None):
+def reference_award(positions, scores, budget):
+    """Clear oracle for tests and seeding a previously settled opening only."""
+    total = sum(scores)
+    a, b = [budget*x//total if total else 0 for x in scores]
+    pot = a*PROFILE['policy']['payback_bps']//10000
+    grants = [pot*x//sum(positions) for x in positions] + [a-pot, b]
+    return grants, budget-a-b, pot-sum(grants[:3])
+
+
+def outage(*, settled=False, before_disconnect=None, bind=None, award_keys=None):
     """The third holder disconnects before the next archived opening."""
     f = rehearse(bind=bind)
     if before_disconnect is not None:
@@ -88,11 +97,11 @@ def outage(*, settled=False, before_disconnect=None, bind=None):
     if settled:
         prior = score(issued=4*DAY+1000)
         basis = digest('decision', prior[0])
-        grants, carry, residue = allocate(list(map(int, source['holders'])) + [prior_principal],
-                                          list(map(int, source['scores'])), budget, 0)
+        positions = list(map(int, source['holders'])) + [prior_principal]
+        grants, carry, residue = reference_award(positions, points_default, budget)
         require(carry == residue == 0)
         del accounts[3]['entry']
-        for who, result in grants.items():
+        for who, result in grant_entries(grants, 0).items():
             accounts[who]['rights'].extend(result['rights'])
         active_day, budget = 5, 0
     core = digest('next-opening', [f.public['digest'], f.opening, active_day, active_day*DAY,
@@ -100,7 +109,8 @@ def outage(*, settled=False, before_disconnect=None, bind=None):
     base = Archive.publish(core, accounts, f.views, f.replicas, trusted=f.archive.authorities)
     authority = holder.spend.public_key(), holder.recovery.public_key()
     vault = Terminal(base, f.replicas, authority, f.views, f.opening, issuer.public,
-                     treasury.public_key(), observer.public_key(), ledger, ticket, budget, settled=basis)
+                     treasury.public_key(), observer.public_key(), ledger, ticket, budget,
+                     settled=basis, award_keys=award_keys)
 
     # The issuer and treasury survive. No function closes over f or accounts.
     def funding(receipt, amount, *, adjustment=1, day=3):

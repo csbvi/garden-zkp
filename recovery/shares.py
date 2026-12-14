@@ -1,27 +1,30 @@
-"""Two independently opened shares can reconstruct the *synthetic* frozen basis."""
+"""Encrypted 2-of-3 synthetic openings. Each splitter handles one successor."""
 from dataclasses import dataclass
+import json
+from pathlib import Path
 from secrets import randbelow
+import sys
 
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from integration.receipts import decrypt, encrypt
-from integration.records import canonical, digest, require, uint
+from integration.records import POLICY, canonical, digest, require, uint
+from proof.roots import SCALAR_MODULUS as PRIME, commit
 from .archive import identity
 
-PRIME = 2**127 - 1
 
-
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class Successor:
     key: X25519PrivateKey
     ciphertext: bytes
 
 
 def preserve(day, balances):
-    """Local threshold experiment. No replica receives a successor key."""
-    salt = randbelow(PRIME)
-    values = [*map(uint, balances), salt]
-    basis = digest('opening', [day, values])
+    """Commit the earning positions before any redemption changes them."""
+    require(uint(day) == 3 and POLICY['version'] == 1 and POLICY['payback_bps'] == 2000)
+    require(len(balances) == 3 and sum(map(uint, balances)) > 0)
+    values = [*balances, randbelow(PRIME)]
+    basis = commit([4, day, POLICY['version'], *values])
     slopes = [randbelow(PRIME) for _ in values]
     commitments, successors = [], []
     for i in (1, 2, 3):
@@ -33,18 +36,36 @@ def preserve(day, balances):
     return (basis, tuple(commitments)), successors
 
 
-def recover(day, pinned, successors):
-    """A single-machine test oracle. Does not claim confidential redistribution."""
+def select(pinned, successors):
+    """Match keys and exact bytes without opening a share in the driver."""
     basis, commitments = pinned
-    shares = {}
+    require(uint(basis, 254) < PRIME and len(commitments) == 3)
+    require(len({key for key, _ in commitments}) == 3)
+    require(2 <= len(successors) <= 3)
+    matched = {}
     for successor in successors:
         pair = (identity(successor.key.public_key()), digest('share', successor.ciphertext.hex()))
         i = commitments.index(pair) + 1
-        share = decrypt(successor.key, successor.ciphertext, canonical(['opening', day, basis, i]))
-        require(share['index'] == i)
-        shares[i] = share['values']
-    require(len(shares) >= 2)
-    i, j = list(shares)[:2]
-    values = [(x*j-y*i) * pow(j-i, -1, PRIME) % PRIME for x, y in zip(shares[i], shares[j])]
-    require(digest('opening', [day, values]) == basis)
-    return values[:-1]
+        require(i not in matched)
+        matched[i] = successor
+    return sorted(matched.items())[:2]
+
+
+def split_one(work, facts, side, basis, secret, ciphertext):
+    """Feed only this successor's four scalars to one split-input invocation."""
+    from proof.run import share
+
+    require(side in ('left', 'right'))
+    i = facts[0 if side == 'left' else 1]
+    key = X25519PrivateKey.from_private_bytes(bytes.fromhex(secret))
+    row = decrypt(key, bytes.fromhex(ciphertext), canonical(['opening', 3, basis, i]))
+    require(set(row) == {'index', 'values'} and uint(row['index']) == i)
+    values = row['values']
+    require(type(values) is list and len(values) == 4)
+    require(all(uint(v, 254) < PRIME for v in values))
+    name = 'opening' if side == 'left' else 'order'
+    share(Path(work), {'facts': facts}, name, {side: values})
+
+
+if __name__ == '__main__':
+    split_one(**json.load(sys.stdin))

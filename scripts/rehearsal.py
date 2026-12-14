@@ -1,4 +1,4 @@
-"""One offline synthetic run. The joint proof covers only its documented relation."""
+"""One offline synthetic run with distinct entry and delayed-award proofs."""
 
 import json
 
@@ -27,10 +27,10 @@ def refuse(call, name):
 def run(verify_entry):
     expected = json.loads((ROOT / "model/fixtures/expected.json").read_bytes())["rehearsal"]
     # Retain only a public reference across the simulated outage.
-    verified_digest = None
+    verified_digest = verified_opening = None
 
     def check_entry(f):
-        nonlocal verified_digest
+        nonlocal verified_digest, verified_opening
         seen = inspect(f.public, f.anchor, f.observers, 3 * DAY)
         result = member(f, seen)
         message = encode(f.public["statement"])
@@ -46,11 +46,13 @@ def run(verify_entry):
         check(verify_entry(f) is True, "joint proof failed")
         check(encode(f.public["statement"]) == message, "statement changed during proving")
         verified_digest = record["archive_digest"]
+        verified_opening = f.opening
 
     sim = outage(before_disconnect=check_entry, bind=EntryBinding)
     check(verified_digest == sim.entry.digest, "unverified starting archive")
     vault, keys = sim.vault, sim.holder
     check(vault.base.digest != verified_digest, "missing offline update")
+    check(vault.pinned == verified_opening, "changed earning snapshot")
     # The latest archive is new to the holder. Drop one replica for this download.
     latest = restore(vault.base, sim.replicas[1:], keys.view)
     principal, cash, ticket = latest["rights"]
@@ -72,8 +74,18 @@ def run(verify_entry):
     amount = principal["amount"]
     vault.spend(latest, principal, authorize(keys, principal, amount), vault.due)
     decision = sim.score()
+    reserve = vault.budget
+    refuse(lambda: vault.complete(sim.backups[:1], decision), "one successor")
+    check(vault.budget == reserve and vault.settled is None, "lost pending award")
     issued = vault.complete(sim.backups[:2], decision)
     refuse(lambda: vault.complete(sim.backups, decision), "late award replay")
+    check(vault.budget == vault.carry == vault.residue == 0, "award reserve mismatch")
+    # Model order is first owner, three LP holders, second owner.
+    for who, value in zip((4, 1, 2, 3, 5), expected["awards"], strict=True):
+        view = keys.view if who == 3 else sim.other_views[who]
+        rights = restore(issued, sim.replicas, view)["rights"]
+        check(len(rights) == 1 and rights[0]["amount"] == int(value), "award recipient mismatch")
+    print("All three REP3 award outputs verified. All five encrypted grants match the model.")
     opening = restore(issued, sim.replicas, keys.view)
     grant = opening["rights"][0]
     total = int(expected["awards"][3])

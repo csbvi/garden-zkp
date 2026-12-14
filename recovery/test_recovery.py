@@ -1,19 +1,40 @@
 import json
 from dataclasses import replace
 import unittest
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from integration.reader import inspect, member
-from integration.records import DAY, digest, sign
+from integration.records import DAY, canonical, digest, sign
+from integration.receipts import encrypt
 from scripts.envelope import ROOT
 
 from recovery.archive import Archive, Replica, available, restore
-from recovery.fixture import rehearse, outage
+from recovery.fixture import rehearse, outage, reference_award
+from recovery.award import prepare, prove, _verify
+from recovery.shares import PRIME, preserve, split_one
 from recovery.terminal import authorize, rotation, marker, _confirmation
 
 
+class SuccessorInputs(unittest.TestCase):
+    def test_invalid_plaintext_cannot_reach_splitter(self):
+        key = X25519PrivateKey.generate()
+        aad = canonical(['opening', 3, 42, 1])
+        for index, values in ((2, [1, 2, 3, 4]), (1, [1, 2, 3]), (1, [1, 2, 3, PRIME]),
+                              (1, [1, 2, 3, -1]), (1, [1, 2, 3, True])):
+            ciphertext = encrypt(key.public_key(), dict(index=index, values=values), aad)
+            with self.subTest(index=index, values=values), patch('proof.run.share') as split:
+                with self.assertRaises(ValueError):
+                    split_one('.', [1, 2], 'left', 42, key.private_bytes_raw().hex(), ciphertext.hex())
+                split.assert_not_called()
+
+
 class Recovery(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.keys = cls.enterClassContext(prepare())
+
     def test_one_public_statement(self):
         f = rehearse()
         seen = inspect(f.public, f.anchor, f.observers, 3*DAY)
@@ -67,7 +88,7 @@ class Recovery(unittest.TestCase):
     def test_restore_two_versions_and_ticket_race(self):
         expected = json.loads((ROOT/'model/fixtures/expected.json').read_text())['rehearsal']
         for early in (True, False):
-            sim = outage()
+            sim = outage(award_keys=self.keys)
             vault, key = sim.vault, sim.holder
             first = restore(sim.entry, sim.replicas, key.view)
             self.assertEqual(first['rights'][0]['amount'], 85000)
@@ -102,7 +123,7 @@ class Recovery(unittest.TestCase):
                 vault.spend(first, old, authorize(key, old, 85000), vault.due)
 
     def test_exit_then_late_score_vesting_and_rotation(self):
-        sim = outage()
+        sim = outage(award_keys=self.keys)
         v, key = sim.vault, sim.holder
         v.freeze(v.due)
         current = restore(v.base, sim.replicas, key.view)
@@ -154,7 +175,7 @@ class Recovery(unittest.TestCase):
             v.spend(next_package, grant, authorize(new, grant, 1), maturity)
 
     def test_lost_quorum_and_zero(self):
-        sim = outage()
+        sim = outage(award_keys=self.keys)
         v = sim.vault
         v.freeze(v.due)
         before = v.custody()
@@ -173,7 +194,7 @@ class Recovery(unittest.TestCase):
             v.complete(sim.backups, zero)
 
     def test_score_integrity_and_additive_adjustment(self):
-        sim = outage()
+        sim = outage(award_keys=self.keys)
         v = sim.vault
         v.freeze(v.due)
         decision = sim.score()
@@ -184,7 +205,7 @@ class Recovery(unittest.TestCase):
         with self.assertRaises(ValueError):
             v.confirm(sim.funding(501, 1000000), sim.adjust(1, 501, 1000000))
         # Separate branch with a prior settlement and authenticated funding.
-        sim = outage(settled=True)
+        sim = outage(settled=True, award_keys=self.keys)
         v, decision = sim.vault, sim.prior
         before = v.custody()
         correction = sim.adjust(1, 501, 1000000)
@@ -214,7 +235,7 @@ class Recovery(unittest.TestCase):
                 v.complete(sim.backups, decision, sim.adjust(a, f, 1000000))
 
     def test_rotation_preserves_history_and_uses_fresh_view_for_successors(self):
-        sim = outage()
+        sim = outage(award_keys=self.keys)
         v, key = sim.vault, sim.holder
         v.freeze(v.due)
         new, signed = rotation(key, v.challenge)
@@ -230,8 +251,48 @@ class Recovery(unittest.TestCase):
         with self.assertRaises(ValueError):
             v.spend(first, n, authorize(new, n, 10), v.due)
 
+    def test_missing_middle_successor_and_nonzero_remainders(self):
+        positions, scores, budget = [11, 17, 7], [3, 7], 89
+        pinned, backups = preserve(3, positions)
+        expected = reference_award(positions, scores, budget)
+        self.assertEqual(expected, ([1, 2, 1, 21, 62], 1, 1))
+        # Keep public inputs, binding and conservation intact. Even unanimous
+        # outputs must fail the pairing check if two recipient grants are swapped.
+        def check_swapped(work, facts, binding):
+            verified = _verify(work, facts, binding)
+            for i in range(3):
+                path = work / f'public{i}.json'
+                vector = json.loads(path.read_text())
+                vector[0], vector[1] = vector[1], vector[0]
+                path.write_text(json.dumps(vector))
+            with self.assertRaisesRegex(RuntimeError, 'snarkjs groth16'):
+                _verify(work, facts, binding)
+            return verified
+
+        with patch('recovery.award._verify', check_swapped):
+            actual = prove(pinned, backups[::-2], scores, budget, 17, keys=self.keys)
+        self.assertEqual(actual, expected)
+
+    def test_authenticated_inconsistent_shares_hold_the_reserve(self):
+        # The sender commits and correctly encrypts a different blind in share
+        # one. Every key, ciphertext digest and AEAD check succeeds.
+        def wrong_blind(key, row, aad):
+            if row['index'] == 1:
+                row['values'][-1] = (row['values'][-1] + 1) % PRIME
+            return encrypt(key, row, aad)
+
+        with patch('recovery.shares.encrypt', wrong_blind):
+            sim = outage(award_keys=self.keys)
+        v = sim.vault
+        v.freeze(v.due)
+        before = (v.custody(), v.budget, set(v.roots))
+        with self.assertRaises(ValueError):
+            v.complete(sim.backups[:2], sim.score())
+        self.assertIsNone(v.settled)
+        self.assertEqual((v.custody(), v.budget, set(v.roots)), before)
+
     def test_full_bulletin_and_tampered_successor_share(self):
-        sim = outage()
+        sim = outage(award_keys=self.keys)
         v = sim.vault
         for who, key in sim.other_views.items():
             restored = restore(v.base, sim.replicas, key)
@@ -244,7 +305,7 @@ class Recovery(unittest.TestCase):
         self.assertEqual(v.budget, 100000000)
 
     def test_future_decision_does_not_authorize_early_completion(self):
-        sim = outage()
+        sim = outage(award_keys=self.keys)
         v = sim.vault
         v.freeze(v.due)
         future = sim.score(issued=12*DAY)
@@ -259,7 +320,7 @@ class Recovery(unittest.TestCase):
             v.spend(restored, grant, authorize(sim.holder, grant, 1), 11*DAY)
 
     def test_rotation_rejects_duplicate_low_order_alias_and_missing_possession(self):
-        sim = outage()
+        sim = outage(award_keys=self.keys)
         v, key = sim.vault, sim.holder
         v.freeze(v.due)
         before = (v.epoch, v.spend_key, v.views[3])
