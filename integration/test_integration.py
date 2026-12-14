@@ -224,3 +224,38 @@ class Synthetic(unittest.TestCase):
         bad.intake = [f.intake[0]] * 2
         with self.assertRaises(ValueError):
             member(bad, seen)
+
+    def test_global_round_ids(self):
+        self.assertEqual([(o['body']['node'], o['body']['round']) for o in self.f.offers],
+                         [(1, 1), (2, 2)])
+
+    def test_journal_mode_persists_and_rejects_unlabelled_history(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            for state, fixture in [('active', self.f), ('rejected', rehearse(False))]:
+                filename = directory + '/' + state
+                with Journal(filename, simulate=True) as journal:
+                    journal.submit(fixture.intent, 100000)
+                    self.assertEqual(journal.observe(fixture, fixture.public, 3*DAY), state)
+                with self.assertRaises(ValueError), Journal(filename):
+                    pass
+                with Journal(filename, simulate=True) as journal:
+                    self.assertEqual(journal.submit(fixture.intent, 100000), state)
+            filename = directory + '/strict'
+            with Journal(filename) as journal:
+                journal.submit(self.f.intent, 100000)
+            with self.assertRaises(ValueError), Journal(filename, simulate=True):
+                pass
+            with Journal(filename) as journal:
+                self.assertEqual(journal.held(3), 100000)
+            legacy = sqlite3.connect(directory + '/legacy')
+            try:
+                with legacy:
+                    legacy.execute('CREATE TABLE holds(subject TEXT, status TEXT)')
+                    legacy.execute("INSERT INTO holds VALUES ('3', 'active')")
+                for mode in (True, False):
+                    with self.assertRaises(ValueError), Journal(directory + '/legacy', simulate=mode):
+                        pass
+                self.assertEqual(legacy.execute('SELECT * FROM holds').fetchall(), [('3', 'active')])
+            finally:
+                legacy.close()

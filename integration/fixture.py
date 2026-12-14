@@ -16,7 +16,7 @@ def rehearse(accepted=True, *, archive=None):
     owner, other = Account(), Account()
     offers = []
     for i, account in enumerate((owner, other)):
-        terms = record('offer', owner=account.public[0], node=i+1, round=1, activation=1,
+        terms = record('offer', owner=account.public[0], node=i+1, round=i+1, activation=1,
                        version=1, status='open', eligible=True, fee=int(source['fees'][i]),
                        duration=[406, 800][i], payback=int(source['payback']), minimum=10,
                        maximum=1000000000, expiry=6*DAY)

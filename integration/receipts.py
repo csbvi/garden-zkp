@@ -98,11 +98,26 @@ def decrypt(key, blob, aad):
 class Journal:
     """Authenticated local inputs only. Use one file per enrollment and instance."""
     def __init__(self, path, *, simulate=False):
-        self.simulate = simulate
+        require(type(simulate) is bool)
+        self._simulate = simulate
+        # Reserve different SQLite file identifiers for experimental and strict holds.
+        expected = int.from_bytes(b'VSM1' if simulate else b'VHD1', 'big')
         self.db = sqlite3.connect(path)
-        self.db.execute('''CREATE TABLE IF NOT EXISTS holds(
-            subject TEXT, operation TEXT, commitment TEXT, amount TEXT, status TEXT,
-            PRIMARY KEY(subject, operation))''')
+        try:
+            with self.db:
+                self.db.execute('BEGIN IMMEDIATE')
+                actual = self.db.execute('PRAGMA application_id').fetchone()[0]
+                tables = {name for name, in self.db.execute('SELECT name FROM sqlite_schema')}
+                if not tables and actual == 0:
+                    self.db.execute(f'PRAGMA application_id = {expected}')
+                    self.db.execute('''CREATE TABLE holds(
+                        subject TEXT, operation TEXT, commitment TEXT, amount TEXT, status TEXT,
+                        PRIMARY KEY(subject, operation))''')
+                elif actual != expected or 'holds' not in tables:
+                    raise ValueError('unlabelled or incompatible journal')
+        except Exception:
+            self.db.close()
+            raise
 
     def __enter__(self):
         return self
@@ -137,7 +152,7 @@ class Journal:
         b = fixture.intent['body']
         key = (str(b['subject']), str(b['operation']), str(digest('intent', fixture.intent)))
         status = 'checking'
-        if self.simulate and public is not None:
+        if self._simulate and public is not None:
             try:
                 seen = inspect(public, fixture.anchor, fixture.observers, now)
                 outcome = member(fixture, seen)
