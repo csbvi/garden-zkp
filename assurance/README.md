@@ -1,0 +1,56 @@
+# Independent local acceptance
+
+Run `python3 -B assurance/verify.py` at repository root with Python 3.10+ and matching Rust and Cargo 1.96.0 binaries on PATH. No RPC, keys or deployment are needed. The script builds the locked Rust package in temporary storage and removes that storage after the run. Run `cargo test --locked --manifest-path model/Cargo.toml` for the model's own checks.
+
+The Python reviewer in [oracle.py](oracle.py) computes expectations independently from the [input pairs](../model/fixtures/inputs.json) and [public field layout](../protocol/local-v1.json). It uses arbitrary-precision integers and decimal half-up interpolation. [probe.rs](probe.rs) records observations through the public model API. [verify.py](verify.py) compares the two, the CLI and the checked trace. Each altered fixture runs in a fresh process twice. The generated scenarios use seed 401. The byte decoder consumes 16-byte big-endian limbs, starting with the least significant limb.
+
+## Evidence at the local model boundary
+
+These results apply to model revision `28cb7b2` and experimental profile `local-v1`. The automated review starts from an empty synthetic ledger. Retest each case by rerunning the suite above. Test names contain the case IDs. A pass covers only the stated observation. Any missing part of a broader case keeps its verdict untested. No independent human or security review has taken place.
+
+| Case | Verdict | Expected and observed result, or remaining check |
+| --- | --- | --- |
+| E01 | untested | Authenticated reputation replay and prohibited score operations require the issuer. |
+| E02 | pass | Equal points pay 5,000 each with 300 and zero opening units. |
+| E03 | pass | All 1,201 rates match the oracle and span 676 non-increasing durations. Both adjacent rates fail. |
+| E04 | pass | Fee grants are 90 and 60 on a 1,000 entry. Rehearsal grants are 9,000 and 6,000 raw units. All journal rows match. |
+| E05 | pass | Reversing two independent orders leaves the returning holder's 45-unit fee grant unchanged. Five small orders pay five units to the sole opening holder. |
+| E06 | pass | Seed succeeds once, ordinary entries fail against the empty opening, and the no-offer owner earns all 10,000 over 800 days. |
+| E07 | pass | Reference allocation is 8,000, 900, 600, 500 and 990,000. Both scales reconcile. |
+| E08 | pass | The alternate split pays 7,500 and 2,500. An active round blocks replacement. |
+| E09 | untested | The model rejects incoming reuse, excess and missing consent. Chain cutoff races remain. |
+| E10 | untested | Final zero carries 11 once, then 1, then 0. The incomplete vector leaves state unchanged. Issuer disputes and correction authorization remain. |
+| E11 | pass | The transferred and rotated rehearsal grant still vests 15,024 by day 122 and 50,000 by day 406. The repeated day adds zero. |
+| E12 | pass | Two separate 800-day clocks give 400 and zero at the second origin. |
+| E13 | pass | Splitting 10 retains one unit. Large products, out-of-range values, field bounds and length mutations exercise local arithmetic and encoding. |
+| E14 | untested | Sixteen varied traces agree after process restarts. A deficit halts deposits, closes and collection with the 11-unit ticket intact. Independent archive recovery and chain forks remain. |
+
+## Capacity experiment
+
+[The load test](probe.rs) runs the Rust accounting operations for 825 simulated UTC days with one funded arrival daily, eight corrections, authority rotation every 23 days and no processing on days 80–89. Every 47th score is delayed seven extra days. The driver takes the oldest eligible decision first, breaking ties by ID. Python checks every completion and its date. An unpaid 800-day grant survives through maturity. One last daily arrival is still awaiting its first eligible date.
+
+| Completion slots per day | Eligible decisions | Processed | Eligible backlog | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 832 | 813 | 19 | fail |
+| 2 | 832 | 832 | 0 | pass for this schedule |
+
+The one-slot result is an intentional negative control. The configured single slot cannot meet this load. The two-slot experiment changes only the simulation. The suite prints nearest-rank p50, p95, p99 and maximum nanoseconds for 825 daily samples at each setting. These samples measure debug-build model operations on one machine. They cannot establish a proof deadline. Independent replications, full node and holder capacity, witness retrieval, network traffic, memory, proof size, chain fees and confirmation tails remain unmeasured.
+
+## Remaining assurance
+
+All of the following are **untested** as end-to-end properties. Partial local demonstrations cannot settle them.
+
+| Case | Required evidence |
+| --- | --- |
+| P01 | Public linkage and access-pattern trials with fixed disclosed outputs |
+| P02 | Isolated and colluding operators, backups and selective failures |
+| P03 | Inference under tiny cohorts, repeated probes and dominant ownership |
+| P04 | Mutated proofs, pinned identities, conflicts and authenticated omissions |
+| P05 | Import, refund, freeze, changed destinations and replay across real boundaries |
+| P06 | Device loss, historical key access and revocation of prepared proofs |
+| P07 | Offline restoration, replacement quorum, late score and complete archive loss |
+| P08 | Private route failure with no public fallback or sensitive diagnostics |
+| P09 | At least nine of ten participants explaining fee risk, principal, collective share and possible zero earnings |
+| P10 | Assistive technology, timezone and reconnect tests against exact signed records |
+
+The model assumes authenticated inputs. The holder controls spending, viewing and recovery authorities independently. Any two of three replicated-share processors could reconstruct a witness. Two archive signatures cannot guarantee long-term availability. Public token movements reveal amounts and destinations. Production limits, retention, recovery authority separation, active security and independent review remain open. Keep admission disabled under this profile.
