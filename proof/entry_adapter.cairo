@@ -25,7 +25,9 @@ pub mod EntryVerifier {
         fn verify(self: @ContractState, statement: Span<felt252>, proof: Span<felt252>) -> felt252 {
             assert(statement.len() == 53 && *statement.at(11) == 1, 'entry only');
             assert(
-                *statement.at(34) == 0 && *statement.at(35) == 0 && *statement.at(33) == 0
+                *statement.at(34) == 0
+                    && *statement.at(35) == 0
+                    && *statement.at(33) == 0
                     && *statement.at(48) == 0,
                 'unsupported obligations',
             );

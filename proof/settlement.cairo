@@ -19,10 +19,7 @@ fn address(x: felt252) -> ContractAddress {
 }
 
 fn wide(words: Span<felt252>, i: u32) -> u256 {
-    u256 {
-        low: (*words.at(i)).try_into().unwrap(),
-        high: (*words.at(i + 1)).try_into().unwrap(),
-    }
+    u256 { low: (*words.at(i)).try_into().unwrap(), high: (*words.at(i + 1)).try_into().unwrap() }
 }
 
 fn attest(v: IVaultDispatcher, result: Outcome) {
@@ -53,14 +50,17 @@ fn verified_entry_reaches_custody() {
     let (asset, _) = token_class.deploy_at(@array![101], address(2)).unwrap();
     let vault_class = declare("GardenVault").unwrap().contract_class();
     let mut config = array![
-        asset.into(), (*token_class.class_hash).into(), verifier.into(), (*adapter.class_hash).into(),
-        *s.at(8), *s.at(9), *s.at(38), *s.at(39), 101, 102, 103, 104, 201, 202, 203,
+        asset.into(), (*token_class.class_hash).into(), verifier.into(),
+        (*adapter.class_hash).into(), *s.at(8), *s.at(9), *s.at(38), *s.at(39), 101, 102, 103, 104,
+        201, 202, 203,
     ];
     config.append_span(s.slice(18, 6));
     let (contract_address, _) = vault_class.deploy_at(@config, address(1)).unwrap();
     let reader_class = declare("CheckpointReader").unwrap().contract_class();
     let (consumer, _) = reader_class
-        .deploy(@array![contract_address.into(), (*vault_class.class_hash).into(), *s.at(8), *s.at(9)])
+        .deploy(
+            @array![contract_address.into(), (*vault_class.class_hash).into(), *s.at(8), *s.at(9)],
+        )
         .unwrap();
     let v = IVaultDispatcher { contract_address };
     let safe = IVaultSafeDispatcher { contract_address };
