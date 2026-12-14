@@ -19,11 +19,13 @@ class Successor:
     ciphertext: bytes
 
 
-def preserve(day, balances):
+def preserve(day, balances, *, blind=None):
     """Commit the earning positions before any redemption changes them."""
     require(uint(day) == 3 and POLICY['version'] == 1 and POLICY['payback_bps'] == 2000)
     require(len(balances) == 3 and sum(map(uint, balances)) > 0)
-    values = [*balances, randbelow(PRIME)]
+    blind = randbelow(PRIME) if blind is None else uint(blind, 254)
+    require(blind < PRIME)
+    values = [*balances, blind]
     basis = commit([4, day, POLICY['version'], *values])
     slopes = [randbelow(PRIME) for _ in values]
     commitments, successors = [], []

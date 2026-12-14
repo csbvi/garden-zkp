@@ -35,10 +35,11 @@ template Award() {
     signal input scoreSalt;
     signal input pads[7];
     signal input serial;
+    signal input core;
     signal input left[4];
     signal input right[4];
-    // Masked values, the third grant commitment and a binding to all sources.
-    signal output result[9];
+    // Masked values, third grant, source binding and prior entry root.
+    signal output result[10];
 
     // Strictly ordered pairs (1,2), (1,3), (2,3).
     (facts[0]-1) * (facts[0]-2) === 0;
@@ -73,6 +74,14 @@ template Award() {
     binding.inputs[3] <== mask.out;
     for (var i=2; i<5; i++) binding.inputs[i+2] <== facts[i];
     result[8] <== binding.out;
+
+    // The opaque entry core and the interpolated snapshot must reproduce
+    // the independently pinned entry successor, including its blind.
+    component entry = Poseidon(3);
+    entry.inputs[0] <== 14;
+    entry.inputs[1] <== core;
+    entry.inputs[2] <== snapshot.out;
+    result[9] <== entry.out;
 
     component budget = Unsigned(64);
     budget.x <== facts[2];

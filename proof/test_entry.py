@@ -25,7 +25,7 @@ class Entry(unittest.TestCase):
 
     def test_reject_mutated_reference_witnesses(self):
         from proof.negative import hostile_witnesses
-        self.assertEqual(hostile_witnesses(), 9)
+        self.assertEqual(hostile_witnesses(), 10)
 
     def test_reject_signed_intent_for_different_action_or_holder(self):
         from proof.run import sources
@@ -101,7 +101,7 @@ class Entry(unittest.TestCase):
     def test_openings_and_paths_are_checked(self):
         from proof.run import sources
         f = self.fixture
-        for field in ("opening_salt", "entry_salt"):
+        for field in ("opening_salt", "entry_salt", "snapshot_salt"):
             bad = copy(f)
             bad.binding = replace(f.binding, **{field: getattr(f.binding, field) ^ 1})
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -113,6 +113,20 @@ class Entry(unittest.TestCase):
             setattr(bad, field, changed)
             with self.subTest(field=field), self.assertRaises(ValueError):
                 sources(bad)
+
+    def test_reject_archive_with_different_snapshot_blind(self):
+        from proof.run import sources
+        from recovery.shares import preserve
+
+        def substitute(day, balances, *, blind):
+            return preserve(day, balances, blind=(blind + 1) % SCALAR_MODULUS)
+
+        # Both the archive and observation were signed with the substituted
+        # backup. They must agree with the snapshot in the entry relation.
+        with patch('recovery.fixture.preserve', substitute):
+            f = rehearse(bind=EntryBinding)
+        with self.assertRaises(ValueError):
+            sources(f)
 
     def test_successor_binds_archive_and_excludes_itself(self):
         f = self.fixture
@@ -133,6 +147,9 @@ class Entry(unittest.TestCase):
         self.assertEqual(opening['holders'], [153000, 102000])
         self.assertEqual(opening['grant'], [9000, 6000])
         self.assertEqual(order['net'], 85000)
+        self.assertEqual(self.fixture.opening[0], self.fixture.binding.snapshot(order['net']))
+        self.assertEqual(opening['snapshotSalt'], self.fixture.binding.snapshot_salt)
+        self.assertNotIn('snapshotSalt', order)
         self.assertEqual(order['gross'][self.fixture.index], 100000)
         self.assertEqual(sum(order['mask']), 1)
         self.assertEqual(order['candidateTree'], split(root(self.fixture.candidate)))

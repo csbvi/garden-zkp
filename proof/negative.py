@@ -34,7 +34,7 @@ def hostile_witnesses():
     candidate = int(record["inbox_root"])
     state = int(record["next_root"])
     opening = dict(holders=list(map(int, fixture["holders"])), grant=list(map(int, result["fees"])),
-                   openingSalt=50, stateTree=split(state))
+                   openingSalt=50, snapshotSalt=77, stateTree=split(state))
     mask = [0, 0, 1, 0, 0, 0, 0, 0]
     gross = int(fixture["entry"])
     order = dict(mask=mask, accepted=mask[:], gross=[flag*gross for flag in mask],
@@ -43,7 +43,8 @@ def hostile_witnesses():
     seed = sum(opening["holders"])
     record.update(previous_ledger_total=str(seed), imported_deposits=str(gross),
                   next_ledger_total=str(seed+gross))
-    binding = EntryBinding(tuple(opening["holders"]), opening["openingSalt"], order["entrySalt"])
+    binding = EntryBinding(tuple(opening["holders"]), opening["openingSalt"],
+                           order["entrySalt"], opening["snapshotSalt"])
     record.update(previous_root=str(binding.previous()), inbox_root=str(binding.inbox(candidate, 2, gross, 1500)))
     record["next_root"] = str(binding.successor(record, state, dict(principal=order["net"], fee=order["charge"])))
     words = public_words(record)
@@ -51,7 +52,7 @@ def hostile_witnesses():
     with TemporaryDirectory(prefix="hostile-entry-") as directory:
         work = Path(directory)
         circuit = compile_entry(work, modules)
-        require(circuit == "e8f1cbeb71328646e3b8485f4b60da0dfcfdb1748d8bda81e7886c08add5f8e5")
+        require(circuit == "93fc9b2efcad72b1a1b50179af1415de71f9c110e933d8942b87a485ecd081dd")
         witness = decimal(dict(publicWords=words, **opening, **order))
         (work / "control.json").write_text(json.dumps(witness))
         execute(work, "node", "close_js/generate_witness.js", "close_js/close.wasm",
@@ -72,6 +73,7 @@ def hostile_witnesses():
             "stateTree[1]": opening["stateTree"][1] ^ 1,
             "candidateTree[0]": order["candidateTree"][0] ^ 1,
             "openingSalt": opening["openingSalt"] ^ 1,
+            "snapshotSalt": opening["snapshotSalt"] ^ 1,
             "entrySalt": order["entrySalt"] ^ 1,
         }
         for field, value in mutations.items():

@@ -54,12 +54,12 @@ def _split(work, facts, side, basis, successor):
         execute(HERE.parent, sys.executable, '-B', '-m', 'recovery.shares', data=canonical(request))
 
 
-def _verify(work, facts, binding):
+def _verify(work, facts, binding, entry_root):
     masked = None
     for i in range(3):
         public = f'public{i}.json'
         vector = json.loads((work / public).read_text())
-        require(len(vector) == 14 and vector[8:] == list(map(str, [binding, *facts])))
+        require(len(vector) == 15 and vector[8:] == list(map(str, [binding, entry_root, *facts])))
         values = [int(word) for word in vector[:8]]
         require(vector[:8] == list(map(str, values)) and all(0 <= v < PRIME for v in values))
         require(masked is None or masked == values)
@@ -69,12 +69,21 @@ def _verify(work, facts, binding):
     return masked
 
 
-def prove(pinned, backups, scores, budget, context, *, keys=None, serial=None, public_proof=None):
+def prove(pinned, backups, scores, budget, context, *, keys=None, serial=None, public_proof=None,
+          core=0, entry_root=None):
     """Verify a fresh REP3 proof before making grant amounts available to the driver."""
     (i, first), (j, second) = select(pinned, backups)
     require(len(scores) == 2)
     facts = [i, j, uint(budget), *split(context)]
     basis = pinned[0]
+    require(uint(core, 254) < PRIME)
+    expected = commit([14, core, basis])
+    if entry_root is None:
+        # Standalone arithmetic controls have no preceding entry proof.
+        require(core == 0 and public_proof is None)
+        entry_root = expected
+    else:
+        require(uint(entry_root, 254) == expected)
     scores = [uint(s, 32) for s in scores]
     salt = randbelow(PRIME)
     pads = [randbelow(PRIME) for _ in range(7)]
@@ -90,7 +99,8 @@ def prove(pinned, backups, scores, budget, context, *, keys=None, serial=None, p
         _split(work, facts, 'left', basis, first)
         _split(work, facts, 'right', basis, second)
         with _source(work) as source:
-            share(source, {'facts': facts}, 'award', dict(scores=scores, scoreSalt=salt, pads=pads, serial=serial))
+            private = dict(scores=scores, scoreSalt=salt, pads=pads, serial=serial, core=core)
+            share(source, {'facts': facts}, 'award', private)
         merge(work, 'award')
         network(work)
         three(work, lambda n: ['generate-witness', '--input', f'in{n}', '--out', f'w{n}',
@@ -98,7 +108,7 @@ def prove(pinned, backups, scores, budget, context, *, keys=None, serial=None, p
         three(work, lambda n: ['generate-proof', 'groth16', '--witness', f'w{n}', '--out',
                                f'proof{n}.json', '--zkey', 'close.zkey', '--public-input',
                                f'public{n}.json'])
-        verified = _verify(work, facts, binding)
+        verified = _verify(work, facts, binding, entry_root)
         values = [uint((word-pad) % PRIME) for word, pad in zip(verified[:7], pads, strict=True)]
         require(sum(values) == budget)
         require(verified[7] == commit([10, 3, serial, values[2], 0, 345600, 406]))
@@ -106,4 +116,5 @@ def prove(pinned, backups, scores, budget, context, *, keys=None, serial=None, p
             for name in ('proof0.json', 'public0.json', 'vk.json'):
                 public_proof[name] = (work / name).read_bytes()
             public_proof['context'] = context
+            public_proof['entry_root'] = entry_root
     return values[:5], values[5], values[6]

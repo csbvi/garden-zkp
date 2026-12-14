@@ -1,7 +1,7 @@
 // A single source commitment per invocation. Keep all limbs as integers.
 const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
-const {poseidon4, poseidon7, poseidon9, poseidon13, poseidon14} = require(join(process.argv[2], "poseidon-lite"));
+const {poseidon3, poseidon4, poseidon7, poseidon9, poseidon13, poseidon14} = require(join(process.argv[2], "poseidon-lite"));
 const {fields, words} = JSON.parse(readFileSync(0));
 const input = fields.map(BigInt);
 if (words) {
@@ -13,7 +13,7 @@ if (words) {
     input.splice(4, 0, ...chunks);
     console.log(poseidon13(input).toString());
 } else {
-    const hash = {4: poseidon4, 7: poseidon7, 9: poseidon9, 13: poseidon13}[input.length];
+    const hash = {3: poseidon3, 4: poseidon4, 7: poseidon7, 9: poseidon9, 13: poseidon13}[input.length];
     if (!hash) throw new Error("unsupported commitment length");
     console.log(hash(input).toString());
 }

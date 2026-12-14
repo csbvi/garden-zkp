@@ -11,6 +11,7 @@ template Close() {
     signal input holders[2];
     signal input grant[2];
     signal input openingSalt;
+    signal input snapshotSalt;
     signal input mask[8];
     signal input gross[8];
     signal input accepted[8];
@@ -24,6 +25,7 @@ template Close() {
     publicWords[3] === 0;
     publicWords[10] === 1;
     publicWords[11] === 1;
+    publicWords[13] === 2;
     publicWords[14] === (publicWords[13] + 1) * 86400;
     publicWords[40] === publicWords[14];
     publicWords[27] === publicWords[26] + 1;
@@ -140,10 +142,24 @@ template Close() {
     outputNote.inputs[10] <== grant[0];
     outputNote.inputs[11] <== grant[1];
     outputNote.inputs[12] <== dust;
+    // Reuse the exact day-three opening interpolated by the award circuit.
+    // Later redemptions must not change the historical earning positions.
+    component snapshot = Poseidon(7);
+    snapshot.inputs[0] <== 4;
+    snapshot.inputs[1] <== publicWords[13] + 1;
+    snapshot.inputs[2] <== 1;
+    snapshot.inputs[3] <== holders[0];
+    snapshot.inputs[4] <== holders[1];
+    snapshot.inputs[5] <== net;
+    snapshot.inputs[6] <== snapshotSalt;
+    component joined = Poseidon(3);
+    joined.inputs[0] <== 14;
+    joined.inputs[1] <== outputNote.out;
+    joined.inputs[2] <== snapshot.out;
     component next = CanonicalRoot();
     next.low <== publicWords[41];
     next.high <== publicWords[42];
-    next.value <== outputNote.out;
+    next.value <== joined.out;
 }
 
 component main {public [publicWords]} = Close();

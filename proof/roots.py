@@ -41,6 +41,7 @@ class EntryBinding:
     holders: tuple
     opening_salt: int = field(default_factory=lambda: secrets.randbits(192))
     entry_salt: int = field(default_factory=lambda: secrets.randbits(192))
+    snapshot_salt: int = field(default_factory=lambda: secrets.randbelow(SCALAR_MODULUS))
 
     def previous(self):
         return commit([1, self.opening_salt, *self.holders])
@@ -51,8 +52,14 @@ class EntryBinding:
     def grants(self, charge):
         return [charge * holder // sum(self.holders) for holder in self.holders]
 
-    def successor(self, record, tree, outcome):
+    def snapshot(self, principal):
+        return commit([4, 3, 1, *self.holders, principal, self.snapshot_salt])
+
+    def core(self, record, tree, outcome):
         fee = outcome["fee"]
         grants = self.grants(fee)
         return commit([3, self.opening_salt, *split(tree), outcome["principal"], fee,
                        *grants, fee - sum(grants)], limbs(record))
+
+    def successor(self, record, tree, outcome):
+        return commit([14, self.core(record, tree, outcome), self.snapshot(outcome["principal"])])

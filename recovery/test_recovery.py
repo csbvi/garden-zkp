@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from integration.reader import inspect, member
 from integration.records import DAY, canonical, digest, sign
 from integration.receipts import encrypt
+from proof.roots import EntryBinding, commit
 from proof.run import share
 from scripts.envelope import ROOT
 
@@ -19,6 +20,31 @@ from recovery.terminal import authorize, rotation, marker, _confirmation
 
 
 class SuccessorInputs(unittest.TestCase):
+    def test_joined_entry_requires_its_original_root_and_core(self):
+        seen = []
+
+        def retain_root(f):
+            seen.append(int(f.public['statement']['next_root']))
+
+        sim = outage(bind=EntryBinding, before_disconnect=retain_root)
+        v = sim.vault
+        self.assertEqual(seen, [v.entry_root])
+        self.assertEqual(v.entry_root, commit([14, v.core, v.pinned[0]]))
+        exported = {}
+        for core, root in (((v.core + 1) % PRIME, v.entry_root),
+                           (v.core, (v.entry_root + 1) % PRIME), (0, None)):
+            with self.subTest(core_changed=core != v.core), patch('recovery.award.prepare') as prepare_key:
+                with self.assertRaises(ValueError):
+                    prove(v.pinned, sim.backups[:2], [3, 7], v.budget, 91,
+                          core=core, entry_root=root, public_proof=exported)
+                prepare_key.assert_not_called()
+                self.assertEqual(exported, {})
+
+    def test_invalid_snapshot_blind(self):
+        for blind in (-1, PRIME, True):
+            with self.subTest(blind=blind), self.assertRaises(ValueError):
+                preserve(3, [1, 2, 3], blind=blind)
+
     def test_invalid_plaintext_cannot_reach_splitter(self):
         key = X25519PrivateKey.generate()
         aad = canonical(['opening', 3, 42, 1])
@@ -259,8 +285,8 @@ class Recovery(unittest.TestCase):
         self.assertEqual(expected, ([1, 2, 1, 21, 62], 1, 1))
         # Keep the pads, binding and total intact. Adjust both masked amounts
         # by the grant difference to swap the two underlying recipient grants.
-        def check_swapped(work, facts, binding):
-            verified = _verify(work, facts, binding)
+        def check_swapped(work, facts, binding, entry_root):
+            verified = _verify(work, facts, binding, entry_root)
             for i in range(3):
                 path = work / f'public{i}.json'
                 vector = json.loads(path.read_text())
@@ -269,7 +295,7 @@ class Recovery(unittest.TestCase):
                 vector[1] = str((int(vector[1]) - delta) % PRIME)
                 path.write_text(json.dumps(vector))
             with self.assertRaisesRegex(RuntimeError, 'snarkjs groth16'):
-                _verify(work, facts, binding)
+                _verify(work, facts, binding, entry_root)
             return verified
 
         with patch('recovery.award._verify', check_swapped):
@@ -283,10 +309,11 @@ class Recovery(unittest.TestCase):
         context = 911 + (1213 << 128)
         history = []
 
-        def check_public(work, facts, binding):
-            masked = _verify(work, facts, binding)
+        def check_public(work, facts, binding, entry_root):
+            masked = _verify(work, facts, binding, entry_root)
             public = list(map(int, json.loads((work / 'public0.json').read_text())))
-            self.assertEqual(public, [*masked, binding, 1, 2, budget, 911, 1213])
+            self.assertEqual(entry_root, commit([14, 0, pinned[0]]))
+            self.assertEqual(public, [*masked, binding, entry_root, 1, 2, budget, 911, 1213])
             self.assertTrue(set(public).isdisjoint([*scores, *expected[0]]))
             history.append(public[:9])
             return masked
@@ -302,6 +329,21 @@ class Recovery(unittest.TestCase):
         self.assertNotEqual(first['serial'], second['serial'])
         self.assertTrue(first['scoreSalt'] != second['scoreSalt'])
         self.assertTrue(all(a != b for a, b in zip(first['pads'], second['pads'], strict=True)))
+
+    def test_inconsistent_private_core_holds_reserve_and_exports_nothing(self):
+        def substitute(work, public, name, private):
+            share(work, public, name, dict(private, core=(private['core'] + 1) % PRIME))
+
+        sim = outage(award_keys=self.keys, bind=EntryBinding)
+        v = sim.vault
+        v.freeze(v.due)
+        before = (v.custody(), v.budget, set(v.roots))
+        exported = {}
+        with patch('recovery.award.share', substitute), self.assertRaises(ValueError):
+            v.complete(sim.backups[:2], sim.score(), public_proof=exported)
+        self.assertEqual(exported, {})
+        self.assertIsNone(v.settled)
+        self.assertEqual((v.custody(), v.budget, set(v.roots)), before)
 
     def test_inconsistent_private_score_holds_reserve(self):
         def substitute(work, public, name, private):

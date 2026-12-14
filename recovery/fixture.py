@@ -25,12 +25,12 @@ def rehearse(*, index=2, bind=None):
     positions = list(holders)
 
     def publish(core, view, outcome):
-        nonlocal entry, accounts, pinned, backups
+        nonlocal entry, accounts, pinned, backups, entry_core
         views[3] = view
         require(outcome['accepted'] is True and outcome['effective'] == 3*DAY)
         principal = outcome['principal']
         positions.append(principal)
-        pinned, backups = preserve(3, positions)
+        pinned, backups = preserve(3, positions, blind=binding.snapshot_salt if binding else None)
         accounts = {i: dict(rights=[]) for i in views}
         for who, stake in enumerate(positions, 1):
             accounts[who]['rights'].append(right('lp', stake))
@@ -41,14 +41,19 @@ def rehearse(*, index=2, bind=None):
         accounts[3].update(entry=digest('state', outcome), authority=enrollment)
         bound = digest('core', [core, pinned, enrollment])
         entry = Archive.publish(bound, accounts, views, replicas, trusted=trusted)
+        if binding is not None:
+            # Only this opaque hash needs to survive alongside encrypted shares.
+            record = dict(core, recovery_root=str(entry.root), archive_digest=str(entry.digest))
+            entry_core = binding.core(record, int(core['next_root']), outcome)
         return entry.root, entry.digest
 
     entry = accounts = pinned = backups = None
+    entry_core = 0
     binding = bind(tuple(holders)) if bind is not None else None
     f = intake(archive=publish, index=index, binding=binding)
     f.archive, f.replicas = entry, replicas
     f.exit_keys = Keys(spend, recovery, f.view)
-    f.opening, f.backups = pinned, backups
+    f.opening, f.backups, f.entry_core = pinned, backups, entry_core
     f.views, f.accounts, f.other_views = views, accounts, other_views
     return f
 
@@ -110,7 +115,8 @@ def outage(*, settled=False, before_disconnect=None, bind=None, award_keys=None)
     authority = holder.spend.public_key(), holder.recovery.public_key()
     vault = Terminal(base, f.replicas, authority, f.views, f.opening, issuer.public,
                      treasury.public_key(), observer.public_key(), ledger, ticket, budget,
-                     settled=basis, award_keys=award_keys)
+                     settled=basis, award_keys=award_keys, core=f.entry_core,
+                     entry_root=int(f.public['statement']['next_root']) if f.binding else None)
 
     # The issuer and treasury survive. No function closes over f or accounts.
     def funding(receipt, amount, *, adjustment=1, day=3):

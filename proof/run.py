@@ -55,6 +55,8 @@ def sources(fixture):
     core = {k: v for k, v in record.items() if k not in ("archive_digest", "recovery_root")}
     core["next_root"] = str(state)
     require(fixture.archive.core == digest("core", [core, fixture.opening, holder["authority"]]))
+    require(fixture.opening[0] == binding.snapshot(outcome["principal"]))
+    require(fixture.entry_core == binding.core(record, state, outcome))
     require([offer["body"]["fee"] for offer in fixture.offers] == [1500, 800])
     mask = [int(slot == fixture.index) for slot in range(8)]
     require(fixture.intent["body"]["amount"] == int(record["imported_deposits"]))
@@ -62,7 +64,8 @@ def sources(fixture):
                  candidateTree=split(root(fixture.candidate)),
                  gross=[bit * fixture.intent["body"]["amount"] for bit in mask],
                  charge=outcome["fee"], net=outcome["principal"])
-    opening = dict(holders=[], grant=[], openingSalt=binding.opening_salt, stateTree=split(state))
+    opening = dict(holders=[], grant=[], openingSalt=binding.opening_salt,
+                   snapshotSalt=binding.snapshot_salt, stateTree=split(state))
     for i in (1, 2):
         position, award = opening_for(i, fixture.other_views[i], 2)["rights"]
         require(position["kind"] == "lp" and award["kind"] == "grant")

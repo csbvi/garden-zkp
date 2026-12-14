@@ -56,7 +56,8 @@ def rotation(keys, challenge):
 class Terminal:
     """One bounded rehearsal with a single exit subject (holder 3)."""
 
-    def __init__(self, base, replicas, authority, views, pinned, issuer, treasury, observer, ledger, tickets, budget, *, settled=None, award_keys=None):
+    def __init__(self, base, replicas, authority, views, pinned, issuer, treasury, observer,
+                 ledger, tickets, budget, *, settled=None, award_keys=None, core=0, entry_root=None):
         self.base, self.replicas = base, replicas
         self.roots = {base.root: base}
         self.views = dict(views)
@@ -71,6 +72,7 @@ class Terminal:
         self.spent, self.adjustments, self.funding = set(), set(), set()
         self.settled = settled
         self.award_keys = award_keys
+        self.core, self.entry_root = core, entry_root
         self.activation = (5 if settled is not None else 4) * DAY
         self.due = self.activation + DAY + PROFILE['seconds']['freeze_grace']
         self.frozen = False
@@ -202,7 +204,7 @@ class Terminal:
         serial = token_hex(16)
         grants, carry, residue = prove(self.pinned, backups, scores, budget, context,
                                        keys=self.award_keys, serial=int(serial, 16),
-                                       public_proof=public_proof)
+                                       core=self.core, entry_root=self.entry_root, public_proof=public_proof)
         entries = grant_entries(grants, origin)
         if grants[2]:
             entries[3]['rights'][0]['serial'] = serial
