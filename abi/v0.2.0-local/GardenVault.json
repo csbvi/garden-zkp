@@ -345,6 +345,10 @@
         "type": "core::integer::u256"
       },
       {
+        "name": "successor_archive",
+        "type": "core::integer::u256"
+      },
+      {
         "name": "clock",
         "type": "core::integer::u64"
       }

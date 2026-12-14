@@ -201,7 +201,13 @@ fn ticket_test(after: bool) {
     let proof = array![1].span();
     t.vault.seal(out, proof);
     let p = Payment {
-        sequence: 1, marker: 44, to: address(150), amount: 12000, successor: 0, clock: 3 * DAY,
+        sequence: 1,
+        marker: 44,
+        to: address(150),
+        amount: 12000,
+        successor: 0,
+        successor_archive: 0,
+        clock: 3 * DAY,
     };
     let mut statement = domain(t, 3);
     statement.append_span(array![15, 0, 7, 0].span());
@@ -514,7 +520,13 @@ fn frozen_cash_uses_the_same_spent_set() {
     now(4 * DAY);
     t.vault.freeze();
     let p = Payment {
-        sequence: 1, marker: 66, to: address(151), amount: 8000, successor: 0, clock: 6 * DAY,
+        sequence: 1,
+        marker: 66,
+        to: address(151),
+        amount: 8000,
+        successor: 0,
+        successor_archive: 0,
+        clock: 6 * DAY,
     };
     let mut statement = domain(t, 4);
     statement.append_span(array![13, 0, 0, 7, 0].span());
@@ -524,7 +536,7 @@ fn frozen_cash_uses_the_same_spent_set() {
     assert!(t.safe.spend_frozen(p, proof).is_err());
     let mut ticket = domain(t, 3);
     ticket.append_span(array![15, 0, 7, 0].span());
-    ticket.append_span(array![1, 66, 151, 12000, 0, 0, 518400].span());
+    ticket.append_span(array![1, 66, 151, 12000, 0, 0, 0, 0, 518400].span());
     let mut repeated = p;
     repeated.amount = 12000;
     start_mock_call(t.verifier, selector!("verify"), poseidon_hash_span(ticket.span()));
@@ -632,4 +644,63 @@ fn lock_must_leave_at_least_half_an_hour_to_challenge() {
     other.vault.lock_inputs(12);
     now(79200);
     assert!(other.safe.challenge(1, array![1].span()).is_err());
+}
+
+fn frozen_spend_hash(t: Test, payment: Payment) -> felt252 {
+    let mut statement = domain(t, 4);
+    statement.append_span(array![13, 0, 0, 7, 0].span());
+    payment.serialize(ref statement);
+    poseidon_hash_span(statement.span())
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn partial_spend_waits_for_the_exact_successor_archive() {
+    let t = setup();
+    t.vault.deposit(1, 8000, 5);
+    lock(t);
+    let out = result(8000, 0);
+    approve(t, out, false);
+    now(79200);
+    let proof = array![1].span();
+    t.vault.seal(out, proof);
+    now(4 * DAY);
+    t.vault.freeze();
+    let p = Payment {
+        sequence: 1,
+        marker: 77,
+        to: address(151),
+        amount: 3000,
+        successor: 53,
+        successor_archive: 54,
+        clock: 6 * DAY,
+    };
+    let mut missing = p;
+    missing.successor_archive = 0;
+    approve_hash(t, frozen_spend_hash(t, missing));
+    assert!(t.safe.spend_frozen(missing, proof).is_err());
+    let mut stray = p;
+    stray.successor = 0;
+    approve_hash(t, frozen_spend_hash(t, stray));
+    assert!(t.safe.spend_frozen(stray, proof).is_err());
+
+    let digest = frozen_spend_hash(t, p);
+    start_mock_call(t.verifier, selector!("verify"), digest);
+    assert!(t.safe.spend_frozen(p, proof).is_err());
+    as_user(t, 201);
+    t.vault.attest(digest);
+    t.vault.attest(digest);
+    as_user(t, 202);
+    let mut other = p;
+    other.successor_archive = 55;
+    t.vault.attest(frozen_spend_hash(t, other));
+    assert!(t.safe.spend_frozen(p, proof).is_err());
+    assert_eq!(t.vault.custody().ledger, 8000);
+    assert_eq!(t.token.balance_of(address(151)), 0);
+    t.vault.attest(digest);
+    as_user(t, 500);
+    t.vault.spend_frozen(p, proof);
+    assert_eq!(t.vault.custody().ledger, 5000);
+    assert_eq!(t.token.balance_of(address(151)), 3000);
+    assert!(t.safe.spend_frozen(p, proof).is_err());
 }

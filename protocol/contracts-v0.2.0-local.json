@@ -10,7 +10,7 @@
     },
     "GardenVault": {
       "abi": "abi/v0.2.0-local/GardenVault.json",
-      "abi_sha256": "b9f9943bd3b36d914a2beff23d4a468d5f4e25aedecebc520b6983cb84d663f8"
+      "abi_sha256": "d750e769fa2215df7d1096414c37a5f781f3138259b5d95e8b7052454aa4b7d9"
     },
     "CheckpointReader": {
       "abi": "abi/v0.2.0-local/CheckpointReader.json",

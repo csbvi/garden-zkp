@@ -54,6 +54,7 @@ pub struct Payment {
     pub to: ContractAddress,
     pub amount: u64,
     pub successor: u256,
+    pub successor_archive: u256,
     pub clock: u64,
 }
 #[derive(Copy, Drop, Serde)]

@@ -551,8 +551,14 @@ pub mod GardenVault {
                 fields.append(self.notes.read());
             }
             self.authority.read().serialize(ref fields);
+            assert(
+                (payment.successor != 0) == (payment.successor_archive != 0), 'successor archive',
+            );
             payment.serialize(ref fields);
-            self.verify(fields.span(), proof);
+            let digest = self.verify(fields.span(), proof);
+            if payment.successor != 0 {
+                self.certified(digest);
+            }
             self.consume(payment.marker);
             if ticket {
                 self.tickets.write(self.tickets.read() - payment.amount);
@@ -565,7 +571,7 @@ pub mod GardenVault {
                             poseidon_hash_span(
                                 array![
                                     'CHANGE', self.notes.read(), payment.successor.low.into(),
-                                    payment.successor.high.into(),
+                                    payment.successor.high.into(), digest,
                                 ]
                                     .span(),
                             ),
