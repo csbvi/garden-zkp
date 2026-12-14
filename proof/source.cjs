@@ -13,5 +13,5 @@ if (words) {
     input.splice(4, 0, ...chunks);
     console.log(poseidon13(input).toString());
 } else {
-    console.log((input[0] === 1n ? poseidon4 : poseidon7)(input).toString());
+    console.log((input.length === 4 ? poseidon4 : poseidon7)(input).toString());
 }

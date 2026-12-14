@@ -87,8 +87,10 @@ def execute(work, *argv, data=None, reject=False, timeout=240):
     return process.stdout.decode()
 
 
-def compile_entry(work, modules):
-    shutil.copyfile(HERE / "close.circom", work / "close.circom")
+def compile_entry(work, modules, *, grant=False):
+    relation = "claim.circom" if grant else "close.circom"
+    shutil.copyfile(HERE / relation, work / "close.circom")
+    shutil.copyfile(HERE / "bounds.circom", work / "bounds.circom")
     for lib in ("poseidon.circom", "poseidon_constants.circom"):
         shutil.copyfile(modules / "circomlib/circuits" / lib, work / lib)
     execute(work, "circom2", "close.circom", "--r1cs", "--sym", "--O2", "--wasm")
@@ -197,7 +199,7 @@ def collaborate(work, words, opening, order):
         require("OK!" in result)
 
 
-def cairo(work, trials):
+def cairo(work, trials, *, grant=False):
     execute(work, "garaga", "gen", "--system", "groth16", "--vk", "vk.json",
             "--project-name", "local_entry")
     verifier = work / "local_entry"
@@ -210,15 +212,22 @@ def cairo(work, trials):
     shutil.copyfile(HERE / "Scarb.lock", verifier / "Scarb.lock")
     with manifest.open("a") as file:
         file.write('\n[tool.scarb]\nallow-prebuilt-plugins = ["snforge_std"]\n')
-    install_custody_test(verifier)
-    shutil.copyfile(HERE / "verify.cairo", tests / "test_contract.cairo")
-    for i, (directory, expected) in enumerate(trials):
-        require(len(expected) == 53 and all(0 <= word < 2**128 for word in expected))
+    install_custody_test(verifier, grant=grant)
+    if not grant:
+        shutil.copyfile(HERE / "verify.cairo", tests / "test_contract.cairo")
+    for i, (directory, expected, prefix) in enumerate(trials):
+        if grant:
+            require(len(expected) == 26 and len(prefix) == 1)
+        else:
+            require(not prefix and len(expected) == 53 and all(0 <= word < 2**128 for word in expected))
         (tests / f"expected{i}.txt").write_text("".join(f"{v:#x}\n" for v in expected))
+        index = i if grant else 0
         execute(directory, "garaga", "calldata", "--system", "groth16", "--vk", "vk.json",
-                "--proof", "proof0.json", "--public-inputs", "public0.json",
+                "--proof", f"proof{index}.json", "--public-inputs", f"public{index}.json",
                 "--format", "snforge", "--output-path", tests)
-        (tests / "proof_calldata.txt").rename(tests / f"proof{i}.txt")
+        raw = tests / "proof_calldata.txt"
+        header = "".join(f"{value:#x}\n" for value in prefix)
+        (tests / f"proof{i}.txt").write_text(header + raw.read_text())
     # Report only compiler and case diagnostics from the public harness.
     result = subprocess.run(["snforge", "test"], cwd=verifier, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=420, text=True)
@@ -228,8 +237,11 @@ def cairo(work, trials):
                 print(line[:220])
         raise RuntimeError("generated Cairo entry or custody verification failed")
     result = result.stdout
-    require("2 passed, 0 failed" in result and "check_joint_close" in result
-            and "verified_entry_reaches_custody" in result)
+    if grant:
+        require("1 passed, 0 failed" in result and "frozen_grant_paid_once" in result)
+    else:
+        require("2 passed, 0 failed" in result and "check_joint_close" in result
+                and "verified_entry_reaches_custody" in result)
     require((HERE / "Scarb.lock").read_bytes() == (verifier / "Scarb.lock").read_bytes())
 
 
@@ -253,16 +265,16 @@ def verify_entry(fixture):
         for i, sample in enumerate((fixture, other)):
             directory = work / f"trial{i}"
             directory.mkdir()
-            for path in ("close.circom", "poseidon.circom", "poseidon_constants.circom",
+            for path in ("close.circom", "bounds.circom", "poseidon.circom", "poseidon_constants.circom",
                          "close.zkey", "vk.json"):
                 (directory / path).hardlink_to(work / path)
             words, opening, order = sources(sample)
             collaborate(directory, words, opening, order)
-            trials.append((directory, words))
+            trials.append((directory, words, []))
             report(f"entry {i+1}: three REP3 outputs verified by snarkjs")
         first, second = (trial[1] for trial in trials)
         require(all(first[i:i+2] != second[i:i+2] for i in (15, 24, 41)))
-        for i, (directory, _) in enumerate(trials):
+        for i, (directory, _, _) in enumerate(trials):
             other_public = trials[1-i][0] / "public0.json"
             execute(directory, "node", HERE / "tamper.cjs", modules, other_public)
         report("snarkjs rejected 106 altered inputs and both exchanged vectors")

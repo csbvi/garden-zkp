@@ -1,9 +1,11 @@
-"""One offline synthetic run with distinct entry and delayed-award proofs."""
+"""One offline synthetic run with entry, delayed-award and frozen-grant proofs."""
 
 import json
+import secrets
 
 from integration.reader import inspect, member
 from integration.records import DAY, digest
+from proof.claim import verify_claims
 from proof.roots import EntryBinding
 from recovery.archive import restore
 from recovery.fixture import outage
@@ -26,7 +28,8 @@ def refuse(call, name):
 
 def run(verify_entry):
     expected = json.loads((ROOT / "model/fixtures/expected.json").read_bytes())["rehearsal"]
-    # Retain only a public reference across the simulated outage.
+    # Separate test credential for the single-grant Cairo rehearsal.
+    holder_secret = secrets.randbelow(2**192 - 1) + 1
     verified_digest = verified_opening = None
 
     def check_entry(f):
@@ -90,6 +93,8 @@ def run(verify_entry):
     grant = opening["rights"][0]
     total = int(expected["awards"][3])
     check(grant["amount"] == total and grant["start"] == 4 * DAY, "late award mismatch")
+    # Seed the separate claim harness with this actual restored grant.
+    verify_claims(grant, keys.view, holder_secret)
     partial = int(expected["vested"][expected["days"].index("122")])
     child = vault.spend(opening, grant, authorize(keys, grant, partial), 126 * DAY)
     change = restore(child, sim.replicas, keys.view)
@@ -105,7 +110,7 @@ def run(verify_entry):
     check(vault.custody() == (before - amount - total, 0, before - amount - total),
           "terminal custody mismatch")
     print("Synthetic receipt, archive, replay rejection, late award and maturity reconciled.")
-    print("Payments simulated. The exit and archive checks are outside the proving circuit.")
+    print("The full outage ledger and rotation are simulated. All transfers use test assets.")
 
 
 if __name__ == "__main__":

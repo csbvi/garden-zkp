@@ -19,7 +19,7 @@ These observations apply to model revision `28cb7b2` and experimental profile `l
 | E07 | pass | Reference allocation is 8,000, 900, 600, 500 and 990,000. Both scales reconcile. |
 | E08 | pass | The alternate split pays 7,500 and 2,500. An active round blocks replacement. |
 | E09 | untested | The model rejects incoming reuse, excess and missing consent. Controlled [clock tests](../tests/vault.cairo) exercise locking, late seals and freeze. Real inclusion and fork timing remain untested. |
-| E10 | untested | Final zero carries 11 once, then 1, then 0. The incomplete vector leaves state unchanged. Local signed disputes block finality, and [frozen corrections](../recovery/test_recovery.py) require prior funding. The allocation proof remains untested. |
+| E10 | untested | Final zero carries 11 once, then 1, then 0. The incomplete vector leaves state unchanged. Local signed disputes block finality, and [frozen corrections](../recovery/test_recovery.py) require prior funding. The bounded allocation is proven off-chain. The vault does not yet verify the award itself. |
 | E11 | pass | The transferred and rotated rehearsal grant still vests 15,024 by day 122 and 50,000 by day 406. The repeated day adds zero. |
 | E12 | pass | Two separate 800-day clocks give 400 and zero at the second origin. |
 | E13 | pass | Splitting 10 retains one unit. Large products, out-of-range values, field bounds and length mutations exercise local arithmetic and encoding. |
@@ -40,7 +40,7 @@ The suite prints nearest-rank p50, p95, p99 and maximum nanoseconds for 825 dail
 
 ## Evidence beyond the model
 
-The [joint proof and exit run](../scripts/rehearsal.py) uses the same entry statement, encrypted opening and signed receipt. It exercises payment replay and vesting after the simulated outage. This is a single-host experiment. The same disposable verification key checks two independent entries. The two verifiers check exactly the 53 close limbs, including three blinded roots. The driver still authenticates the source records, checks the private SHA-256 paths and restores the archive. This experimental relation is unsuitable for real payments.
+The [joint proof and exit run](../scripts/rehearsal.py) uses the same entry statement, encrypted opening and signed receipt. It exercises payment replay and vesting after the simulated outage. This is a single-host experiment. The same disposable verification key checks two independent entries. The two verifiers check exactly the 53 close limbs, including three blinded roots. The driver still authenticates the source records, checks the private SHA-256 paths and restores the archive. The entry reaches the vault in a generated test package. The [grant proof](../proof/claim_test.cairo) uses a second seeded vault with the exact restored grant. The award and both vault instances are not linked by a proven state transition.
 
 | Check | Local evidence | Remaining requirement |
 | --- | --- | --- |

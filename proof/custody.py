@@ -9,7 +9,7 @@ from scripts.envelope import ROOT
 HERE = Path(__file__).resolve().parent
 
 
-def install_custody_test(package):
+def install_custody_test(package, *, grant=False):
     # Use the original sources, including the real token and vault, with the
     # generated verifier's Cairo compiler. The release asset build stays pinned.
     manifest = package / "Scarb.toml"
@@ -22,7 +22,11 @@ def install_custody_test(package):
     src = package / "src"
     for name in ("vault.cairo", "reader.cairo", "protocol.cairo"):
         shutil.copyfile(ROOT / "src" / name, src / name)
-    shutil.copyfile(HERE / "entry_adapter.cairo", src / "entry_adapter.cairo")
+    adapter = "claim_adapter.cairo" if grant else "entry_adapter.cairo"
+    shutil.copyfile(HERE / adapter, src / "adapter.cairo")
     with (src / "lib.cairo").open("a") as lib:
-        lib.write("\n" + (ROOT / "src/lib.cairo").read_text() + "\npub mod entry_adapter;\n")
+        lib.write("\n" + (ROOT / "src/lib.cairo").read_text() + "\npub mod adapter;\n")
+    if grant:
+        shutil.copyfile(HERE / "claim_test.cairo", package / "tests/test_contract.cairo")
+        return
     shutil.copyfile(HERE / "settlement.cairo", package / "tests/settlement.cairo")
