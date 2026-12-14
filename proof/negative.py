@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from integration.records import require
 from scripts.envelope import ROOT, limbs
-from .run import compile_entry, decimal, execute
+from .run import commitments, compile_entry, decimal, execute
 
 
 def witness_section(data):
@@ -43,8 +43,10 @@ def hostile_witnesses():
     modules = Path(shutil.which("circom2")).parent.parent
     with TemporaryDirectory(prefix="hostile-entry-") as directory:
         work = Path(directory)
-        compile_entry(work, words, opening, order, modules)
-        witness = decimal(dict(publicWords=words, **opening, **order))
+        circuit = compile_entry(work, modules)
+        require(circuit == "bc85cb1c9ebc7a1a1da23ac3a829f8d84c4e3decb2b47c9f87576d732a9e512c")
+        bindings = commitments(work, words, opening, order, modules)
+        witness = decimal(dict(publicWords=words, commitments=bindings, **opening, **order))
         (work / "control.json").write_text(json.dumps(witness))
         execute(work, "node", "close_js/generate_witness.js", "close_js/close.wasm",
                 "control.json", "control.wtns")
@@ -64,7 +66,7 @@ def hostile_witnesses():
         }
         for field, value in mutations.items():
             wire = wires["main." + field]
-            require(wire > len(words))
+            require(wire > len(words) + len(bindings))
             pos = start + wire * 32
             changed = bytearray(baseline)
             require(changed[pos:pos+32] != value.to_bytes(32, "little"))

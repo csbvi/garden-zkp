@@ -74,7 +74,7 @@ def execute(work, *argv, data=None, reject=False, timeout=240):
     return process.stdout.decode()
 
 
-def compile_entry(work, words, opening, order, modules):
+def commitments(work, words, opening, order, modules):
     def commit(source):
         data = json.dumps(dict(words=list(map(str, words)), input=decimal(source))).encode()
         out = execute(work, "node", HERE / "source.cjs", modules, data=data)
@@ -82,8 +82,11 @@ def compile_entry(work, words, opening, order, modules):
 
     previous, result = commit(opening)
     entry, = commit(order)
-    main = f"component main {{public [publicWords]}} = Close({previous},{entry},{result});"
-    (work / "close.circom").write_text((HERE / "close.circom").read_text() + main + "\n")
+    return [previous, entry, result]
+
+
+def compile_entry(work, modules):
+    shutil.copyfile(HERE / "close.circom", work / "close.circom")
     for lib in ("poseidon.circom", "poseidon_constants.circom"):
         shutil.copyfile(modules / "circomlib/circuits" / lib, work / lib)
     execute(work, "circom2", "close.circom", "--r1cs", "--sym", "--O2", "--wasm")
@@ -132,9 +135,9 @@ def network(work):
         (work / f"party{i}.toml").write_text(own + peers)
 
 
-def share(work, words, name, source):
+def share(work, public, name, source):
     path = work / (name + ".json")
-    path.write_text(json.dumps(decimal(dict(source, publicWords=words))))
+    path.write_text(json.dumps(decimal(dict(source, **public))))
     try:
         execute(work, "co-circom", "split-input", "--input", path.name, "--out-dir", ".",
                 "--circuit", "close.circom", *COMMON)
@@ -174,9 +177,10 @@ def three(work, command):
                 job.wait()
 
 
-def collaborate(work, words, opening, order):
-    share(work, words, "opening", opening)
-    share(work, words, "order", order)
+def collaborate(work, words, opening, order, bindings):
+    public = dict(publicWords=words, commitments=bindings)
+    share(work, public, "opening", opening)
+    share(work, public, "order", order)
     merge(work)
     network(work)
     three(work, lambda i: ["generate-witness", "--input", f"in{i}", "--out", f"w{i}",
@@ -185,13 +189,13 @@ def collaborate(work, words, opening, order):
                            f"proof{i}.json", "--zkey", "close.zkey", "--public-input",
                            f"public{i}.json"])
     for i in range(3):
-        require(json.loads((work / f"public{i}.json").read_text()) == list(map(str, words)))
+        require(json.loads((work / f"public{i}.json").read_text()) == list(map(str, words + bindings)))
         result = execute(work, "snarkjs", "groth16", "verify", "vk.json",
                          f"public{i}.json", f"proof{i}.json")
         require("OK!" in result)
 
 
-def cairo(work, words):
+def cairo(work, trials):
     execute(work, "garaga", "gen", "--system", "groth16", "--vk", "vk.json",
             "--project-name", "local_entry")
     verifier = work / "local_entry"
@@ -205,17 +209,20 @@ def cairo(work, words):
     with manifest.open("a") as file:
         file.write('\n[tool.scarb]\nallow-prebuilt-plugins = ["snforge_std"]\n')
     shutil.copyfile(HERE / "verify.cairo", tests / "test_contract.cairo")
-    (tests / "expected.txt").write_text("".join(f"{word:#x}\n" for word in words))
-    execute(work, "garaga", "calldata", "--system", "groth16", "--vk", "vk.json",
-            "--proof", "proof0.json", "--public-inputs", "public0.json",
-            "--format", "snforge", "--output-path", tests)
+    for i, (directory, expected) in enumerate(trials):
+        # BN254 elements can exceed the Stark field. Compare full integers.
+        limbs128 = [value >> shift & ((1 << 128)-1) for value in expected for shift in (0, 128)]
+        (tests / f"expected{i}.txt").write_text("".join(f"{v:#x}\n" for v in limbs128))
+        execute(directory, "garaga", "calldata", "--system", "groth16", "--vk", "vk.json",
+                "--proof", "proof0.json", "--public-inputs", "public0.json",
+                "--format", "snforge", "--output-path", tests)
+        (tests / "proof_calldata.txt").rename(tests / f"proof{i}.txt")
     result = execute(verifier, "snforge", "test")
     require("1 passed, 0 failed" in result and "check_joint_close" in result)
     require((HERE / "Scarb.lock").read_bytes() == (verifier / "Scarb.lock").read_bytes())
 
 
 def verify_entry(fixture):
-    words, opening, order = sources(fixture)
     modules = Path(shutil.which("circom2")).parent.parent
     start = monotonic()
 
@@ -224,16 +231,33 @@ def verify_entry(fixture):
 
     with TemporaryDirectory(prefix="joint-close-") as directory:
         work = Path(directory)
-        circuit = compile_entry(work, words, opening, order, modules)
+        circuit = compile_entry(work, modules)
         report(f"compiled R1CS sha256 {circuit}")
         key = setup(work)
         report(f"disposable VK sha256 {key}")
-        collaborate(work, words, opening, order)
-        report("three REP3 outputs verified by snarkjs")
-        execute(work, "node", HERE / "tamper.cjs", modules)
-        report("53 altered public limbs rejected by snarkjs")
-        cairo(work, words)
-        report("Cairo Groth16 verifier matched original vector, rejected 53 substitutions")
+        trials = []
+        # New accounts, signatures, archive and a different active slot. Both
+        # proofs must verify against the original, unchanged key.
+        other = rehearse(index=(fixture.index + 3) % 8)
+        for i, sample in enumerate((fixture, other)):
+            directory = work / f"trial{i}"
+            directory.mkdir()
+            for path in ("close.circom", "poseidon.circom", "poseidon_constants.circom",
+                         "close.zkey", "vk.json"):
+                (directory / path).hardlink_to(work / path)
+            words, opening, order = sources(sample)
+            bindings = commitments(directory, words, opening, order, modules)
+            collaborate(directory, words, opening, order, bindings)
+            trials.append((directory, words + bindings))
+            report(f"entry {i+1}: three REP3 outputs verified by snarkjs")
+        first, second = (trial[1] for trial in trials)
+        require(first[:53] != second[:53] and first[53:] != second[53:])
+        for i, (directory, _) in enumerate(trials):
+            other_public = trials[1-i][0] / "public0.json"
+            execute(directory, "node", HERE / "tamper.cjs", modules, other_public)
+        report("snarkjs rejected 112 altered inputs and both exchanged vectors")
+        cairo(work, trials)
+        report("one Cairo key verified both entries and rejected substitutions")
     return True
 
 

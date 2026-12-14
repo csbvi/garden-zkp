@@ -11,7 +11,7 @@ from .receipts import encrypt, padded, path, root
 from .records import DAY, Account, authenticate, canonical, digest, quote, record, sign
 
 
-def rehearse(accepted=True, *, archive=None):
+def rehearse(accepted=True, *, archive=None, index=2):
     source = json.loads((ROOT / PROFILE['fixture']).read_bytes())['rehearsal']
     owner, other = Account(), Account()
     offers = []
@@ -30,7 +30,6 @@ def rehearse(accepted=True, *, archive=None):
                                 offer_hash=q['offer_hash'], minimum=q['principal'], expiry=q['expiry']))
     submitted = 2*DAY + 1
     authenticate(intent, spend.public_key(), offer, submitted, 0)
-    index = 2
     commitment = digest('intent', intent)
     candidate = padded({index: commitment})
     intake = [Ed25519PrivateKey.generate() for _ in range(2)]

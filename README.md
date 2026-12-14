@@ -13,7 +13,7 @@ Garden ZKP is an experimental Cairo vault for a fixed-supply test token. This re
 | [Cairo contracts](protocol/contracts.md) | One custody writer and a separate checkpoint consumer. The Foundry tests intercept verifier calls. |
 | [Signed records](integration/README.md) | Synthetic offers, evidence, scores, private instructions, persistence and two independent readers. |
 | [Offline exit](recovery/README.md) | Padded encrypted bulletins, recovery after loss of the processors, late awards, key rotation and one-time simulated payments. |
-| [Collaborative proof](proof/README.md) | Three local coCircom parties generating a witness and Groth16 proof for a bounded entry. Independent verification in snarkjs and generated Cairo. |
+| [Collaborative proof](proof/README.md) | Three local coCircom parties generating a witness and Groth16 proof for a bounded entry. One temporary key checks two separately signed entries in snarkjs and generated Cairo. |
 
 For one continuous rehearsal, install the [proof dependencies](proof/README.md) and run the following from the repository root.
 
@@ -21,7 +21,7 @@ For one continuous rehearsal, install the [proof dependencies](proof/README.md) 
 python3 -B -m scripts.rehearsal
 ```
 
-The command checks the signed entry, member receipt and encrypted opening, then proves the entry arithmetic for that same public statement. The holder goes offline before a new opening. On return the holder restores it, collects a ticket once, exits principal, receives a delayed award and claims it across key rotation. The command compares custody to the checked Rust trace. All later actions are simulated outside the entry circuit.
+The command checks the signed entry, member receipt and encrypted opening, then proves the entry arithmetic for that same public statement. The proof also checks three source commitments supplied by the local driver. The vault cannot authenticate these independently. The holder goes offline before a new opening. On return the holder restores it, collects a ticket once, exits principal, receives a delayed award and claims it across key rotation. The command compares custody to the checked Rust trace. All later actions are simulated outside the entry circuit.
 
 ## Interpreting the checks
 

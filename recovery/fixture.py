@@ -13,7 +13,7 @@ from .terminal import Keys, Terminal, right, allocate
 from .shares import preserve
 
 
-def rehearse():
+def rehearse(*, index=2):
     """Return the signed integration fixture with a real encrypted bulletin."""
     replicas = [Replica() for _ in range(PROFILE['archive']['replicas'])]
     trusted = tuple(r.public for r in replicas)
@@ -44,7 +44,7 @@ def rehearse():
         return entry.root, entry.digest
 
     entry = accounts = pinned = backups = None
-    f = intake(archive=publish)
+    f = intake(archive=publish, index=index)
     f.archive, f.replicas = entry, replicas
     f.exit_keys = Keys(spend, recovery, f.view)
     f.opening, f.backups = pinned, backups

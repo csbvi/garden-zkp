@@ -15,10 +15,11 @@ template Bounded(n) {
     x === sum;
 }
 
-// One ordinary accepted entry and seven dummies. The verification key binds
-// three independently checked commitments for this single synthetic rehearsal.
-template Close(previousCommit, orderCommit, resultCommit) {
+// One accepted entry and seven dummies. The source commitments are public
+// inputs to the experiment. Setup is independent of the orders and records.
+template Close() {
     signal input publicWords[53];
+    signal input commitments[3];
     signal input holders[2];
     signal input grant[2];
     signal input openingSalt;
@@ -111,7 +112,7 @@ template Close(previousCommit, orderCommit, resultCommit) {
     opening.inputs[3] <== chunk[1].out;
     opening.inputs[4] <== holders[0];
     opening.inputs[5] <== holders[1];
-    opening.out === previousCommit;
+    opening.out === commitments[0];
 
     component order = Poseidon(6);
     order.inputs[0] <== 2;
@@ -120,7 +121,7 @@ template Close(previousCommit, orderCommit, resultCommit) {
     order.inputs[3] <== slots;
     order.inputs[4] <== total;
     order.inputs[5] <== 1500;
-    order.out === orderCommit;
+    order.out === commitments[1];
 
     component outputNote = Poseidon(8);
     outputNote.inputs[0] <== 3;
@@ -131,5 +132,7 @@ template Close(previousCommit, orderCommit, resultCommit) {
     outputNote.inputs[5] <== grant[0];
     outputNote.inputs[6] <== grant[1];
     outputNote.inputs[7] <== dust;
-    outputNote.out === resultCommit;
+    outputNote.out === commitments[2];
 }
+
+component main {public [publicWords, commitments]} = Close();

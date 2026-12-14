@@ -38,7 +38,7 @@ The one-slot result is an intentional negative control. The configured single sl
 
 ## Evidence beyond the model
 
-The [joint proof and exit run](../scripts/rehearsal.py) uses the same entry statement, encrypted opening and signed receipt. It exercises payment replay and vesting after the simulated outage. This is a single-host experiment. The arithmetic circuit has a disposable fixture-specific key. It cannot authorize any of the vault's payments.
+The [joint proof and exit run](../scripts/rehearsal.py) uses the same entry statement, encrypted opening and signed receipt. It exercises payment replay and vesting after the simulated outage. This is a single-host experiment. The same disposable verification key checks two independent entries. A trusted local driver supplies three extra commitments alongside the 53 close limbs. It cannot authorize any of the vault's payments.
 
 | Check | Local evidence | Remaining requirement |
 | --- | --- | --- |

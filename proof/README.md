@@ -1,6 +1,6 @@
 # Collaborative entry experiment
 
-This is an isolated feasibility test for a single ordinary entry. It runs a real REP3 witness computation, a collaborative BN254 Groth16 prover and two verifiers. It uses the [recovery fixture](../recovery/fixture.py) so the same entry carries a signed receipt and a retrievable, encrypted bulletin. The output is an experimental result. **Never use these keys or this relation to authorize vault payments.**
+This is an isolated feasibility test for one ordinary entry per close, repeated with two different signed records. It runs a real REP3 witness computation, a collaborative BN254 Groth16 prover and two verifiers. It uses the [recovery fixture](../recovery/fixture.py) so the same entry carries a signed receipt and a retrievable, encrypted bulletin. The output is an experimental result. **Never use these keys or this relation to authorize vault payments.**
 
 ## Reproduce
 
@@ -27,11 +27,13 @@ Use Python 3.13, Node 22 and the following dependencies.
 
 ## What was constrained
 
-The public vector contains exactly the 53 unsigned low-first limbs of the [local close schema](../protocol/local-v1.json). [The source helper](source.cjs) calculates three commitments before setup. The circuit recomputes them using BN254 circomlib Poseidon. The vector is partitioned in order into four 14-element blocks with three zero pads at the end. All indices below are zero-based. Each private source chooses a fresh 192-bit blind. Tags 1, 2 and 3 separate commitments.
+The first 53 public inputs are the unsigned low-first limbs of the unchanged [local close schema](../protocol/local-v1.json). The experiment adds three public BN254 scalars in order, for the opening, order and result. These are separate from the signed envelope. [The source helper](source.cjs) calculates the expected commitments before sharing, after setup. The circuit recomputes them using BN254 circomlib Poseidon. Both verifiers compare all 56 inputs. The Cairo harness loads each expected value as two 128-bit limbs and rejects a high limb on the first 53 values. No scalar is reduced modulo the Stark field.
+
+The local driver is trusted to identify and check the sources. The vault has no independent way to authenticate those extra commitments. Letting a prover choose them would allow unrelated inputs. The 53 envelope limbs are partitioned in order into four 14-element blocks with three zero pads at the end. All indices below are zero-based. Each private source chooses a fresh 192-bit blind. Tags 1, 2 and 3 separate commitments.
 
 | Inputs | Constraint or check |
 | --- | --- |
-| Every public limb | Blocks 0 and 1 enter the opening commitment. Blocks 2 and 3 enter the order and result commitments respectively. Constants in the circuit bind those commitments to this particular trial. No aliasing via a single field-sized reduction of a 256-bit word. |
+| Every public limb | Blocks 0 and 1 enter the opening commitment. Blocks 2 and 3 enter the order and result commitments respectively. Commitments are compared against the separate source expectations for each trial. No aliasing via a single field-sized reduction of a 256-bit word. |
 | 0–11 | Protocol, schema, chain, proof profile and ordinary-close kind have fixed equalities. The reader checks the synthetic vault, token and rules. |
 | 12–25 | Day determines the clock and effective date. The opening commitment includes both old positions. They sum to the previous liability. The external reader checks both offer signatures, round uniqueness and the eight-leaf SHA-256 inbox. Only the active offer contributes to the circuit arithmetic. |
 | 26–40 | Exactly one new deposit, no fresh award funding and zero ticket issuance. Full receipt, pending and authority roots are bound to the fixture. Their preimages are outside this circuit. |
@@ -53,12 +55,12 @@ The helper handles the opening and order projections separately. Each uses a sep
 
 ## Verification and rejection controls
 
-1. Compile a fresh relation and print SHA-256 fingerprints of its R1CS and disposable verification key. Generate a local power-12 Powers of Tau transcript and circuit-specific contribution with fresh entropy on this host. The temporary setup has no independent trust. Each new blinding changes the fingerprints.
+1. Compile the fixed relation before reading the inputs and print SHA-256 fingerprints of its R1CS and disposable verification key. The pinned build produces 4,019 constraints and R1CS digest `bc85cb1c9ebc7a1a1da23ac3a829f8d84c4e3decb2b47c9f87576d732a9e512c`. Generate a local power-12 Powers of Tau transcript and circuit-specific contribution with fresh entropy on this host. The temporary setup has no independent trust. The circuit is independent of the fixture. The verification key changes with each fresh setup.
 2. Withhold or truncate an order share before merge. Both cases must abort before proving. These are ingestion checks, with no claim of malicious-share security.
-3. Verify the three public vectors exactly and check all three proofs with snarkjs. Reuse one proof while altering each of its 53 public limbs in turn. All 53 pairing checks must fail.
-4. Generate the Cairo verifier from the same key. Run it in Starknet Foundry, compare all recovered inputs to the original signed statement and reject each altered expected vector. The Cairo negative checks exercise statement comparison after verification.
+3. Use one verification key for entries in two different slots, with independent accounts, receipts, signatures and archives. In each trial check all three REP3 outputs with snarkjs. For one proof per trial, change each envelope limb and each commitment in turn. All 56 pairing checks per trial must fail, as must exchanging whole public vectors between trials.
+4. Generate the Cairo verifier from the same key. Run it twice in Starknet Foundry, compare all recovered values to the original signed statement and source expectations, and reject each altered or exchanged vector. The Cairo negative checks exercise statement comparison after verification.
 5. In a separate directory use **only** the published four-decimal reference sample as a clear adversarial control. Validate its witness, then edit binary witness wires for an inflated grant, non-neutral dummy, omitted order, false rejection and undercharged fee. Hold its public inputs unchanged. Each mutation must fail `snarkjs wtns check` against the actual compiled constraints.
 
 ## Remaining work
 
-These fixture-specific commitments make the key non-reusable and give the setup process control over the relation. The circuit does not prove signatures, SHA-256 trees, AEAD correctness, independent availability, a hidden scoring calculation, a prior-day award, arbitrary slot actions, spent markers or the exit relation. The example closes an unfunded award day. It must never borrow a later score to prove that entry. The second offer has no opening LP. No award is processed by this circuit. The isolated test verifier cannot substitute for a reviewed, independently generated, immutable vault verifier. No production privacy, resource budget, network finality or deployment is established.
+The source checks remain outside the proof. A separate security review and an authenticated binding to the vault are required. The circuit does not prove signatures, SHA-256 trees, AEAD correctness, independent availability, a hidden scoring calculation, a prior-day award, arbitrary slot actions, spent markers or the exit relation. The example closes an unfunded award day. It must never borrow a later score to prove that entry. The second offer has no opening LP. No award is processed by this circuit. The isolated test verifier cannot substitute for a reviewed, independently generated, immutable vault verifier. No production privacy, resource budget, network finality or deployment is established.
