@@ -9,7 +9,7 @@ from integration.fixture import rehearse as intake
 from integration.records import DAY, PROFILE, Account, Scores, digest, record, require, sign
 from scripts.envelope import ROOT
 from .archive import Archive, Replica, identity
-from .terminal import Keys, Terminal, right
+from .terminal import Keys, Terminal, right, allocate
 from .shares import preserve
 
 
@@ -52,7 +52,7 @@ def rehearse():
     return f
 
 
-def outage():
+def outage(*, settled=False):
     """The third holder disconnects before the next archived opening."""
     f = rehearse()
     source = json.loads((ROOT / PROFILE['fixture']).read_bytes())['rehearsal']
@@ -62,35 +62,52 @@ def outage():
     holder = f.exit_keys
     accounts = f.accounts
     rights = accounts[3]['rights']
-    prior = rights.pop()
+    prior_principal = rights.pop()['amount']
     redeemed = int(source['entry']) // 5
     ticket = redeemed * 3 // 5
-    rights.extend([right('lp', prior['amount']-redeemed), right('cash', redeemed-ticket),
+    rights.extend([right('lp', prior_principal-redeemed), right('cash', redeemed-ticket),
                    right('ticket', ticket, to=71)])
     budget = int(source['budget'])
     ledger = int(f.public['statement']['next_ledger_total']) + budget - ticket
-    core = digest('next-opening', [f.public['digest'], f.opening, 4, 4*DAY, ledger, ticket, budget])
-    base = Archive.publish(core, accounts, f.views, f.replicas, trusted=f.archive.authorities)
-    authority = holder.spend.public_key(), holder.recovery.public_key()
-    vault = Terminal(base, f.replicas, authority, f.views, f.opening, issuer.public,
-                     treasury.public_key(), observer.public_key(), ledger, ticket, budget)
+    points_default = tuple(map(int, source['scores']))
 
-    # The issuer and treasury survive. No function closes over f or accounts.
-    def score(points=(1000, 99000), *, issued=7*DAY):
+    def score(points=points_default, *, issued=7*DAY):
         scores = Scores(issuer, [1, 2])
         for i, value in enumerate(points, 1):
             scores.add(3, i, i, value)
-        scores.propose(3, [1, 2], 7*DAY)
+        scores.propose(3, [1, 2], min(issued, 7*DAY))
         signed = scores.finalize(3, issued)
         return signed, [scores.opening(3, i) for i in (1, 2)]
 
-    def funding(receipt, amount):
-        return sign(observer, record('funding', day=3, funding=receipt, amount=amount))
+    # The correction branch starts after a separate ordinary settlement.
+    # Its overnight grant notes belong to the same authenticated day-3 owners.
+    prior, basis, active_day = None, None, 4
+    if settled:
+        prior = score(issued=4*DAY+1000)
+        basis = digest('decision', prior[0])
+        grants, carry, residue = allocate(list(map(int, source['holders'])) + [prior_principal],
+                                          list(map(int, source['scores'])), budget, 0)
+        require(carry == residue == 0)
+        del accounts[3]['entry']
+        for who, result in grants.items():
+            accounts[who]['rights'].extend(result['rights'])
+        active_day, budget = 5, 0
+    core = digest('next-opening', [f.public['digest'], f.opening, active_day, active_day*DAY,
+                                   ledger, ticket, budget, basis])
+    base = Archive.publish(core, accounts, f.views, f.replicas, trusted=f.archive.authorities)
+    authority = holder.spend.public_key(), holder.recovery.public_key()
+    vault = Terminal(base, f.replicas, authority, f.views, f.opening, issuer.public,
+                     treasury.public_key(), observer.public_key(), ledger, ticket, budget, settled=basis)
+
+    # The issuer and treasury survive. No function closes over f or accounts.
+    def funding(receipt, amount, *, adjustment=1, day=3):
+        return sign(observer, record('funding', day=day, basis=vault.settled,
+                                     funding=receipt, adjustment=adjustment, amount=amount))
 
     def adjust(adjustment, funding, amount):
         return sign(treasury, record('correction', day=3, basis=vault.settled, adjustment=adjustment,
                                      funding=funding, amount=amount))
 
-    return SimpleNamespace(vault=vault, holder=holder, entry=f.archive, backups=f.backups,
+    return SimpleNamespace(vault=vault, prior=prior, holder=holder, entry=f.archive, backups=f.backups,
                            replicas=f.replicas, other_views=f.other_views, score=score,
                            adjust=adjust, funding=funding)

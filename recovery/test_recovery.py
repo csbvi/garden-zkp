@@ -5,12 +5,12 @@ import unittest
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from integration.reader import inspect, member
-from integration.records import DAY, digest
+from integration.records import DAY, digest, sign
 from scripts.envelope import ROOT
 
 from recovery.archive import Archive, Replica, available, restore
 from recovery.fixture import rehearse, outage
-from recovery.terminal import authorize, rotation, marker
+from recovery.terminal import authorize, rotation, marker, _confirmation
 
 
 class Recovery(unittest.TestCase):
@@ -135,7 +135,7 @@ class Recovery(unittest.TestCase):
         self.assertEqual(grant['paid'], 15024)
         prepared = authorize(key, grant, 34976)
         old = marker(grant)
-        new, request = rotation(key)
+        new, request = rotation(key, v.challenge)
         forged = dict(request, signature='00'*64)
         with self.assertRaises(ValueError):
             v.rotate(forged)
@@ -181,15 +181,31 @@ class Recovery(unittest.TestCase):
         with self.assertRaises(ValueError):
             v.complete(sim.backups, (decision[0], damaged))
         v.complete(sim.backups, decision)
+        with self.assertRaises(ValueError):
+            v.confirm(sim.funding(501, 1000000), sim.adjust(1, 501, 1000000))
+        # Separate branch with a prior settlement and authenticated funding.
+        sim = outage(settled=True)
+        v, decision = sim.vault, sim.prior
         before = v.custody()
         correction = sim.adjust(1, 501, 1000000)
         with self.assertRaises(ValueError):
             v.complete(sim.backups, decision, correction)
         # A separately authenticated, previously unimported funding receipt.
-        v.confirm(sim.funding(501, 1000000))
+        with self.assertRaises(ValueError):
+            v.confirm(sim.funding(501, 1000001), correction)
+        with self.assertRaises(ValueError):
+            v.confirm(sim.funding(501, 1000000, adjustment=2), correction)
+        with self.assertRaises(ValueError):
+            v.confirm(sim.funding(501, 1000000, day=4), correction)
+        v.confirm(sim.funding(501, 1000000), correction)
         self.assertEqual(v.custody(), (before[0], before[1], before[2]+1000000))
         with self.assertRaises(ValueError):
-            v.confirm(sim.funding(501, 1000000))
+            v.confirm(sim.funding(501, 1000000), correction)
+        v.freeze(v.due)
+        with self.assertRaises(ValueError):
+            v.confirm(sim.funding(502, 1000000, adjustment=2), sim.adjust(2, 502, 1000000))
+        with self.assertRaises(ValueError):
+            v.complete(sim.backups, decision, sim.adjust(2, 501, 1000000))
         award = v.complete(sim.backups, decision, correction)
         self.assertEqual(restore(award, sim.replicas, sim.holder.view)['rights'][0]['amount'], 500)
         self.assertEqual(v.custody()[2], before[2]+1000000)
@@ -201,7 +217,7 @@ class Recovery(unittest.TestCase):
         sim = outage()
         v, key = sim.vault, sim.holder
         v.freeze(v.due)
-        new, signed = rotation(key)
+        new, signed = rotation(key, v.challenge)
         v.rotate(signed)
         first = restore(v.base, sim.replicas, key.view)
         with self.assertRaises(ValueError):
@@ -241,3 +257,32 @@ class Recovery(unittest.TestCase):
         self.assertTrue(0 < marker(grant) < 2**251 + 17*2**192+1)
         with self.assertRaises(ValueError):
             v.spend(restored, grant, authorize(sim.holder, grant, 1), 11*DAY)
+
+    def test_rotation_rejects_duplicate_low_order_alias_and_missing_possession(self):
+        sim = outage()
+        v, key = sim.vault, sim.holder
+        v.freeze(v.due)
+        before = (v.epoch, v.spend_key, v.views[3])
+        new, request = rotation(key, v.challenge)
+        duplicate = v.views[2].public_bytes_raw()
+        # Even a valid response from the other holder must not repurpose their key.
+        body = dict(request['body'], view=duplicate.hex())
+        forged = dict(sign(key.recovery, body), possession=sign(new.spend, body),
+                      confirmation=_confirmation(sim.other_views[2], v.challenge, body))
+        with self.assertRaises(ValueError):
+            v.rotate(forged)
+        self.assertEqual(before, (v.epoch, v.spend_key, v.views[3]))
+        bad = [duplicate, bytes(32), (1).to_bytes(32, 'little'),
+               (2**255 - 19).to_bytes(32, 'little'),
+               (int.from_bytes(duplicate, 'little') + 2**255).to_bytes(32, 'little')]
+        for encoded in bad:
+            body = dict(request['body'], view=encoded.hex())
+            forged = dict(request, **sign(key.recovery, body))
+            with self.assertRaises(ValueError):
+                v.rotate(forged)
+            self.assertEqual(before, (v.epoch, v.spend_key, v.views[3]))
+        for bad in [dict(request, possession=None), dict(request, confirmation='00'*32)]:
+            with self.assertRaises(ValueError):
+                v.rotate(bad)
+            self.assertEqual(before, (v.epoch, v.spend_key, v.views[3]))
+        v.rotate(request)

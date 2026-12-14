@@ -1,7 +1,10 @@
 """Transparent local checks of possessors, immutable rights and one-time spending."""
 from dataclasses import dataclass, replace
+import hmac
 from secrets import token_hex
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 
@@ -35,45 +38,62 @@ def authorize(keys, note, amount, to=71):
     return sign(keys.spend, record('exit', epoch=keys.epoch, marker=marker(note), amount=amount, to=to))
 
 
-def rotation(keys):
+def _confirmation(secret, peer, body):
+    shared = secret.exchange(peer)
+    require(shared != bytes(32))
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None,
+                info=canonical(['rotate/possession', body])).derive(shared).hex()
+
+
+def rotation(keys, challenge):
     new = replace(keys, epoch=keys.epoch+1, spend=Ed25519PrivateKey.generate(),
                   view=X25519PrivateKey.generate())
     body = record('rotate', epoch=keys.epoch, spend=identity(new.spend.public_key()),
                   view=identity(new.view.public_key()))
-    return new, sign(keys.recovery, body)
+    return new, dict(sign(keys.recovery, body), possession=sign(new.spend, body),
+                     confirmation=_confirmation(new.view, challenge, body))
 
 
 class Terminal:
     """One bounded rehearsal with a single exit subject (holder 3)."""
 
-    def __init__(self, base, replicas, authority, views, pinned, issuer, treasury, observer, ledger, tickets, budget):
+    def __init__(self, base, replicas, authority, views, pinned, issuer, treasury, observer, ledger, tickets, budget, *, settled=None):
         self.base, self.replicas = base, replicas
         self.roots = {base.root: base}
         self.views = dict(views)
         self.spend_key, self.recovery_key = authority
+        self._challenge = X25519PrivateKey.generate()
+        self.used_keys = {identity(k) for k in (*views.values(), *authority)}
         self.epoch = 0
         self.pinned, self.issuer, self.treasury = pinned, issuer, treasury
         self.observer, self.unimported = observer, {}
         self.ledger, self.tickets, self.budget = ledger, tickets, budget
         self.carry = self.residue = 0
         self.spent, self.adjustments, self.funding = set(), set(), set()
-        self.settled = None
-        self.activation = 4 * DAY
+        self.settled = settled
+        self.activation = (5 if settled is not None else 4) * DAY
         self.due = self.activation + DAY + PROFILE['seconds']['freeze_grace']
         self.frozen = False
         self.time = self.activation
 
     def custody(self):
-        return self.ledger, self.tickets, uint(self.ledger + self.tickets + sum(self.unimported.values()))
+        return self.ledger, self.tickets, uint(self.ledger + self.tickets + sum(item[2] for item in self.unimported.values()))
 
-    def confirm(self, receipt):
-        """Recognize a separately authenticated synthetic receipt before import."""
+    def confirm(self, receipt, authorization=None):
+        """Bind a correction to a funded receipt during the original intake window."""
+        require(not self.frozen and self.time < self.activation + PROFILE['seconds']['admission_end'])
+        require(self.settled is not None and authorization is not None)
         item = opened(receipt, self.observer, 'funding')
-        ref, value = uint(item['funding']), uint(item['amount'])
-        require(item['day'] == 3 and ref > 0 and value > 0)
+        approved = opened(authorization, self.treasury, 'correction')
+        ref, value, origin = (uint(item[k]) for k in ('funding', 'amount', 'adjustment'))
+        require(item['day'] == 3 and ref > 0 and value > 0 and origin > 0)
+        require(item['basis'] == self.settled)
+        fields = ('day', 'funding', 'amount', 'adjustment', 'basis')
+        require(canonical([item[k] for k in fields]) == canonical([approved[k] for k in fields]))
         require(ref not in self.funding and ref not in self.unimported)
+        require(all(row[1] != origin for row in self.unimported.values()))
         uint(self.custody()[2]+value)
-        self.unimported[ref] = value
+        self.unimported[ref] = (self.settled, origin, value)
 
     def advance(self, clock):
         require(uint(clock) >= self.time)
@@ -83,13 +103,25 @@ class Terminal:
         require(not self.frozen and uint(clock) >= max(self.time, self.due))
         self.time, self.frozen = clock, True
 
+    @property
+    def challenge(self):
+        return self._challenge.public_key()
+
     def rotate(self, request):
         body = opened(request, self.recovery_key, 'rotate')
         require(self.frozen and body['epoch'] == self.epoch)
         spend = Ed25519PublicKey.from_public_bytes(bytes.fromhex(body['spend']))
         view = X25519PublicKey.from_public_bytes(bytes.fromhex(body['view']))
-        require(identity(spend) not in (identity(self.spend_key), identity(self.recovery_key)))
-        require(identity(view) != identity(self.views[3]))
+        require(int.from_bytes(view.public_bytes_raw(), 'little') < 2**255 - 19)
+        require(identity(spend) != identity(view))
+        require(identity(spend) not in self.used_keys and identity(view) not in self.used_keys)
+        answer = _confirmation(self._challenge, view, body)
+        require(isinstance(request.get('confirmation'), str) and
+                hmac.compare_digest(request['confirmation'], answer))
+        require(isinstance(request.get('possession'), dict))
+        require(canonical(opened(request['possession'], spend, 'rotate')) == canonical(body))
+        self._challenge = X25519PrivateKey.generate()
+        self.used_keys.update((identity(spend), identity(view)))
         self.epoch += 1
         self.spend_key, self.views[3] = spend, view
 
@@ -161,29 +193,21 @@ class Terminal:
             origin, funding = uint(body['adjustment']), uint(body['funding'])
             require(origin and funding and origin not in self.adjustments and funding not in self.funding)
             budget = uint(body['amount'])
-            require(budget > 0 and self.unimported.get(funding) == budget)
+            require(budget > 0 and self.unimported.get(funding) == (commitment, origin, budget))
             uint(self.ledger + self.tickets + budget)
         positions = recover(3, self.pinned, backups)
-        total = sum(scores)
-        a, b = [budget*x//total if total else 0 for x in scores]
-        pot = a*PROFILE['policy']['payback_bps']//10000
-        grants = [pot*x//sum(positions) for x in positions] + [a-pot, b]
-        entries = {}
-        for who, value in enumerate(grants, 1):
-            note = right('grant', value, start=4*DAY, duration=800 if who == 5 else 406,
-                         source='owner' if who > 3 else 'payback', adjustment=origin)
-            entries[who] = dict(rights=[note] if value else [])
+        entries, carry, residue = allocate(positions, scores, budget, origin)
         result = self._append(['award', commitment, budget, origin], entries, self.replicas)
         self.roots[result.root] = result
-        self.carry += budget-a-b
-        self.residue += pot-sum(grants[:3])
+        self.carry += carry
+        self.residue += residue
         if adjustment is None:
             self.settled = commitment
             self.budget = 0
         else:
             self.adjustments.add(origin)
             self.funding.add(funding)
-            self.ledger += self.unimported.pop(funding)
+            self.ledger += self.unimported.pop(funding)[2]
         return result
 
 
@@ -191,3 +215,16 @@ def fold_package(package):
     from integration.receipts import fold
     note = {key: package[key] for key in ('who', 'recipient', 'salt', 'contents')}
     return fold(digest('entitlement', note), package['who']-1, package['path'])
+
+
+def allocate(positions, scores, budget, origin):
+    total = sum(scores)
+    a, b = [budget*x//total if total else 0 for x in scores]
+    pot = a*PROFILE['policy']['payback_bps']//10000
+    grants = [pot*x//sum(positions) for x in positions] + [a-pot, b]
+    entries = {}
+    for who, value in enumerate(grants, 1):
+        note = right('grant', value, start=4*DAY, duration=800 if who == 5 else 406,
+                     source='owner' if who > 3 else 'payback', adjustment=origin)
+        entries[who] = dict(rights=[note] if value else [])
+    return entries, budget-a-b, pot-sum(grants[:3])
