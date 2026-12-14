@@ -98,14 +98,19 @@ def member(fixture, seen):
                                                       fixture.view.public_key().public_bytes_raw().hex()]))
     idx = fixture.index
     commitment = digest('intent', intent)
-    require(root(fixture.candidate) == s['inbox_root'] and fixture.candidate[idx] == commitment)
-    require(fold(commitment, idx, path(fixture.candidate, idx)) == s['inbox_root'])
+    inbox = root(fixture.candidate)
+    require(fixture.candidate[idx] == commitment)
+    require(fold(commitment, idx, path(fixture.candidate, idx)) == inbox)
+    if fixture.binding is not None:
+        require(fixture.binding.previous() == s['previous_root'])
+        inbox = fixture.binding.inbox(inbox, idx, b['amount'], fixture.offer['body']['fee'])
+    require(inbox == s['inbox_root'])
     require(fold(digest('outcome', fixture.outcome.hex()), idx, fixture.disposition_path)
             == s['disposition_root'])
     aad = canonical([s['vault'], s['sequence'], s['inbox_root'], idx])
     result = decrypt(fixture.view, fixture.outcome, aad)
     require(result['commitment'] == commitment and result['effective'] == s['effective_at'])
-    require(fold(digest('state', result), idx, fixture.state_path) == s['next_root'])
+    state = fold(digest('state', result), idx, fixture.state_path)
     require(type(result['accepted']) is bool)
     for key in ('cash_before', 'cash_after', 'principal', 'fee'):
         uint(result[key])
@@ -114,6 +119,9 @@ def member(fixture, seen):
         require(result['cash_before'] - result['cash_after'] == q['gross'])
     else:
         require(result['fee'] == result['principal'] == 0 and result['cash_before'] == result['cash_after'])
+    if fixture.binding is not None:
+        state = fixture.binding.successor({k: str(v) for k, v in s.items()}, state, result)
+    require(state == s['next_root'])
     return result
 
 

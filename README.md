@@ -21,7 +21,7 @@ For one continuous rehearsal, install the [proof dependencies](proof/README.md) 
 python3 -B -m scripts.rehearsal
 ```
 
-The command checks the signed entry, member receipt and encrypted opening, then proves the entry arithmetic for that same public statement. The proof also checks three source commitments supplied by the local driver. The vault cannot authenticate these independently. The holder goes offline before a new opening. On return the holder restores it, collects a ticket once, exits principal, receives a delayed award and claims it across key rotation. The command compares custody to the checked Rust trace. All later actions are simulated outside the entry circuit.
+The command checks the signed entry, member receipt and encrypted opening, then proves the entry arithmetic for that same public statement. The 53 public limbs include the opening, inbox and successor commitments. The local driver still checks the signatures, SHA-256 paths and archive contents outside the circuit. The holder goes offline before a new opening. On return the holder restores it, collects a ticket once, exits principal, receives a delayed award and claims it across key rotation. The command compares custody to the checked Rust trace. All later actions are simulated outside the entry circuit.
 
 ## Interpreting the checks
 

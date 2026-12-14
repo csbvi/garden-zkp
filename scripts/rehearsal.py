@@ -4,6 +4,7 @@ import json
 
 from integration.reader import inspect, member
 from integration.records import DAY, digest
+from proof.roots import EntryBinding
 from recovery.archive import restore
 from recovery.fixture import outage
 from recovery.terminal import authorize, rotation
@@ -46,7 +47,7 @@ def run(verify_entry):
         check(encode(f.public["statement"]) == message, "statement changed during proving")
         verified_digest = record["archive_digest"]
 
-    sim = outage(before_disconnect=check_entry)
+    sim = outage(before_disconnect=check_entry, bind=EntryBinding)
     check(verified_digest == sim.entry.digest, "unverified starting archive")
     vault, keys = sim.vault, sim.holder
     check(vault.base.digest != verified_digest, "missing offline update")

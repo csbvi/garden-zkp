@@ -13,7 +13,7 @@ from .terminal import Keys, Terminal, right, allocate
 from .shares import preserve
 
 
-def rehearse(*, index=2):
+def rehearse(*, index=2, bind=None):
     """Return the signed integration fixture with a real encrypted bulletin."""
     replicas = [Replica() for _ in range(PROFILE['archive']['replicas'])]
     trusted = tuple(r.public for r in replicas)
@@ -44,7 +44,8 @@ def rehearse(*, index=2):
         return entry.root, entry.digest
 
     entry = accounts = pinned = backups = None
-    f = intake(archive=publish, index=index)
+    binding = bind(tuple(holders)) if bind is not None else None
+    f = intake(archive=publish, index=index, binding=binding)
     f.archive, f.replicas = entry, replicas
     f.exit_keys = Keys(spend, recovery, f.view)
     f.opening, f.backups = pinned, backups
@@ -52,9 +53,9 @@ def rehearse(*, index=2):
     return f
 
 
-def outage(*, settled=False, before_disconnect=None):
+def outage(*, settled=False, before_disconnect=None, bind=None):
     """The third holder disconnects before the next archived opening."""
-    f = rehearse()
+    f = rehearse(bind=bind)
     if before_disconnect is not None:
         before_disconnect(f)
     source = json.loads((ROOT / PROFILE['fixture']).read_bytes())['rehearsal']

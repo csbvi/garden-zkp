@@ -17,10 +17,11 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives import hashes, serialization
 
 from integration.reader import inspect, member
+from integration.receipts import fold, root
 from integration.records import DAY, digest, require
 from recovery.archive import restore
 from recovery.fixture import rehearse
-from scripts.envelope import limbs
+from .roots import EntryBinding, public_words, split
 
 HERE = Path(__file__).resolve().parent
 COMMON = ["--curve", "BN254", "--protocol", "REP3"]
@@ -29,6 +30,9 @@ COMMON = ["--curve", "BN254", "--protocol", "REP3"]
 def sources(fixture):
     """Check the linked local artifacts before projecting separate source inputs."""
     record = fixture.public["statement"]
+    words = public_words(record)
+    binding = fixture.binding
+    require(type(binding) is EntryBinding)
     seen = inspect(fixture.public, fixture.anchor, fixture.observers, 3*DAY)
     outcome = member(fixture, seen)
     require(outcome["accepted"] and outcome["cash_after"] == 0)
@@ -46,19 +50,27 @@ def sources(fixture):
     require(holder["entry"] == digest("state", outcome))
     require(holder["rights"][0]["amount"] == outcome["principal"])
     require(holder["rights"][0]["kind"] == "lp")
+    state = fold(holder["entry"], fixture.index, fixture.state_path)
+    core = {k: v for k, v in record.items() if k not in ("archive_digest", "recovery_root")}
+    core["next_root"] = str(state)
+    require(fixture.archive.core == digest("core", [core, fixture.opening, holder["authority"]]))
     require([offer["body"]["fee"] for offer in fixture.offers] == [1500, 800])
     mask = [int(slot == fixture.index) for slot in range(8)]
-    order = dict(mask=mask, accepted=mask[:], entrySalt=secrets.randbits(192),
+    require(fixture.intent["body"]["amount"] == int(record["imported_deposits"]))
+    order = dict(mask=mask, accepted=mask[:], entrySalt=binding.entry_salt,
+                 candidateTree=split(root(fixture.candidate)),
                  gross=[bit * fixture.intent["body"]["amount"] for bit in mask],
                  charge=outcome["fee"], net=outcome["principal"])
-    opening = dict(holders=[], grant=[], openingSalt=secrets.randbits(192))
+    opening = dict(holders=[], grant=[], openingSalt=binding.opening_salt, stateTree=split(state))
     for i in (1, 2):
         position, award = opening_for(i, fixture.other_views[i], 2)["rights"]
         require(position["kind"] == "lp" and award["kind"] == "grant")
         require(award["source"] == "fee" and award["duration"] == 406 and award["start"] == 3*DAY)
         opening["holders"].append(position["amount"])
         opening["grant"].append(award["amount"])
-    return limbs(record), opening, order
+    require(tuple(opening["holders"]) == binding.holders)
+    require(opening["grant"] == binding.grants(order["charge"]))
+    return words, opening, order
 
 
 def decimal(data):
@@ -74,17 +86,6 @@ def execute(work, *argv, data=None, reject=False, timeout=240):
     return process.stdout.decode()
 
 
-def commitments(work, words, opening, order, modules):
-    def commit(source):
-        data = json.dumps(dict(words=list(map(str, words)), input=decimal(source))).encode()
-        out = execute(work, "node", HERE / "source.cjs", modules, data=data)
-        return list(map(int, out.split()))
-
-    previous, result = commit(opening)
-    entry, = commit(order)
-    return [previous, entry, result]
-
-
 def compile_entry(work, modules):
     shutil.copyfile(HERE / "close.circom", work / "close.circom")
     for lib in ("poseidon.circom", "poseidon_constants.circom"):
@@ -97,7 +98,7 @@ def setup(work):
     def entropy():
         return secrets.token_hex(32).encode() + b"\n"
 
-    execute(work, "snarkjs", "powersoftau", "new", "bn128", "12", "zero.ptau")
+    execute(work, "snarkjs", "powersoftau", "new", "bn128", "13", "zero.ptau")
     execute(work, "snarkjs", "powersoftau", "contribute", "zero.ptau", "one.ptau", data=entropy())
     execute(work, "snarkjs", "powersoftau", "prepare", "phase2", "one.ptau", "p2.ptau", timeout=600)
     execute(work, "snarkjs", "groth16", "setup", "close.r1cs", "p2.ptau", "pre.zkey")
@@ -177,8 +178,8 @@ def three(work, command):
                 job.wait()
 
 
-def collaborate(work, words, opening, order, bindings):
-    public = dict(publicWords=words, commitments=bindings)
+def collaborate(work, words, opening, order):
+    public = dict(publicWords=words)
     share(work, public, "opening", opening)
     share(work, public, "order", order)
     merge(work)
@@ -189,7 +190,7 @@ def collaborate(work, words, opening, order, bindings):
                            f"proof{i}.json", "--zkey", "close.zkey", "--public-input",
                            f"public{i}.json"])
     for i in range(3):
-        require(json.loads((work / f"public{i}.json").read_text()) == list(map(str, words + bindings)))
+        require(json.loads((work / f"public{i}.json").read_text()) == list(map(str, words)))
         result = execute(work, "snarkjs", "groth16", "verify", "vk.json",
                          f"public{i}.json", f"proof{i}.json")
         require("OK!" in result)
@@ -210,9 +211,8 @@ def cairo(work, trials):
         file.write('\n[tool.scarb]\nallow-prebuilt-plugins = ["snforge_std"]\n')
     shutil.copyfile(HERE / "verify.cairo", tests / "test_contract.cairo")
     for i, (directory, expected) in enumerate(trials):
-        # BN254 elements can exceed the Stark field. Compare full integers.
-        limbs128 = [value >> shift & ((1 << 128)-1) for value in expected for shift in (0, 128)]
-        (tests / f"expected{i}.txt").write_text("".join(f"{v:#x}\n" for v in limbs128))
+        require(len(expected) == 53 and all(0 <= word < 2**128 for word in expected))
+        (tests / f"expected{i}.txt").write_text("".join(f"{v:#x}\n" for v in expected))
         execute(directory, "garaga", "calldata", "--system", "groth16", "--vk", "vk.json",
                 "--proof", "proof0.json", "--public-inputs", "public0.json",
                 "--format", "snforge", "--output-path", tests)
@@ -238,7 +238,7 @@ def verify_entry(fixture):
         trials = []
         # New accounts, signatures, archive and a different active slot. Both
         # proofs must verify against the original, unchanged key.
-        other = rehearse(index=(fixture.index + 3) % 8)
+        other = rehearse(index=(fixture.index + 3) % 8, bind=EntryBinding)
         for i, sample in enumerate((fixture, other)):
             directory = work / f"trial{i}"
             directory.mkdir()
@@ -246,20 +246,19 @@ def verify_entry(fixture):
                          "close.zkey", "vk.json"):
                 (directory / path).hardlink_to(work / path)
             words, opening, order = sources(sample)
-            bindings = commitments(directory, words, opening, order, modules)
-            collaborate(directory, words, opening, order, bindings)
-            trials.append((directory, words + bindings))
+            collaborate(directory, words, opening, order)
+            trials.append((directory, words))
             report(f"entry {i+1}: three REP3 outputs verified by snarkjs")
         first, second = (trial[1] for trial in trials)
-        require(first[:53] != second[:53] and first[53:] != second[53:])
+        require(all(first[i:i+2] != second[i:i+2] for i in (15, 24, 41)))
         for i, (directory, _) in enumerate(trials):
             other_public = trials[1-i][0] / "public0.json"
             execute(directory, "node", HERE / "tamper.cjs", modules, other_public)
-        report("snarkjs rejected 112 altered inputs and both exchanged vectors")
+        report("snarkjs rejected 106 altered inputs and both exchanged vectors")
         cairo(work, trials)
         report("one Cairo key verified both entries and rejected substitutions")
     return True
 
 
 if __name__ == "__main__":
-    verify_entry(rehearse())
+    verify_entry(rehearse(bind=EntryBinding))

@@ -19,6 +19,15 @@ class Synthetic(unittest.TestCase):
     def setUpClass(cls):
         cls.f = rehearse()
 
+    def test_seeded_day_two_receipt_and_empty_pending_queue(self):
+        s = self.f.public['statement']
+        self.assertEqual((s['deposit_start'], s['deposit_end'], s['imported_deposits']), ('1', '2', '100000'))
+        self.assertEqual(s['funding_root'],
+                         '3448063117317356872803751327811716903804782403434269122542900093358142163367')
+        self.assertEqual(s['score_decisions_root'], '0')
+        self.assertEqual(s['pending_refs_root'],
+                         '395763666854957185411607910635335717043773163880311598343356326383104046043')
+
     def test_signed_terms(self):
         f = self.f
         q = quote(f.offer, f.owner, 100000, 2, 'Europe/Berlin')

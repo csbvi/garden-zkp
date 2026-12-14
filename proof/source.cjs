@@ -1,23 +1,17 @@
-// Each invocation handles one source. BigInt keeps the original limb values.
+// A single source commitment per invocation. Keep all limbs as integers.
 const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
-const {poseidon6, poseidon8, poseidon14} = require(join(process.argv[2], "poseidon-lite"));
-const {words, input} = JSON.parse(readFileSync(0));
-function chunk(index) {
-    return poseidon14(Array.from({length: 14}, (_, j) => BigInt(words[14 * index + j] ?? 0)));
-}
-
-if (input.holders) {
-    const holders = input.holders.map(BigInt);
-    const [g1, g2] = input.grant.map(BigInt);
-    const salt = BigInt(input.openingSalt);
-    const total = BigInt(words[32]);
-    const fee = total * 1500n / 10000n;
-    const initial = poseidon6([1n, salt, chunk(0), chunk(1), ...holders]);
-    const result = poseidon8([3n, salt, chunk(3), total-fee, fee, g1, g2, fee-g1-g2]);
-    console.log(initial.toString(), result.toString());
+const {poseidon4, poseidon7, poseidon13, poseidon14} = require(join(process.argv[2], "poseidon-lite"));
+const {fields, words} = JSON.parse(readFileSync(0));
+const input = fields.map(BigInt);
+if (words) {
+    if (words.length !== 53) throw new Error("wrong close length");
+    const padded = words.map(BigInt);
+    padded[41] = padded[42] = 0n;
+    padded.push(0n, 0n, 0n);
+    const chunks = [0, 14, 28, 42].map(i => poseidon14(padded.slice(i, i+14)));
+    input.splice(4, 0, ...chunks);
+    console.log(poseidon13(input).toString());
 } else {
-    const slots = input.mask.reduce((v, bit, i) => v + (BigInt(bit) << BigInt(i)), 0n);
-    const total = input.gross.reduce((v, x) => v + BigInt(x), 0n);
-    console.log(poseidon6([2n, BigInt(input.entrySalt), chunk(2), slots, total, 1500n]).toString());
+    console.log((input[0] === 1n ? poseidon4 : poseidon7)(input).toString());
 }

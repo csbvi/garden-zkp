@@ -8,9 +8,9 @@ const proof = read("proof0.json");
 const original = read("public0.json");
 
 async function verify() {
-    if (original.length !== 56 || !(await groth16.verify(vk, original, proof))) return false;
+    if (original.length !== 53 || !(await groth16.verify(vk, original, proof))) return false;
     const other = read(process.argv[3]);
-    if (other.length !== 56 || await groth16.verify(vk, other, proof)) return false;
+    if (other.length !== 53 || await groth16.verify(vk, other, proof)) return false;
     for (let i=0; i<original.length; i++) {
         const altered = original.slice();
         altered[i] = String(BigInt(altered[i]) ^ 1n);

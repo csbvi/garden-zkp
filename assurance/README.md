@@ -40,7 +40,7 @@ The suite prints nearest-rank p50, p95, p99 and maximum nanoseconds for 825 dail
 
 ## Evidence beyond the model
 
-The [joint proof and exit run](../scripts/rehearsal.py) uses the same entry statement, encrypted opening and signed receipt. It exercises payment replay and vesting after the simulated outage. This is a single-host experiment. The same disposable verification key checks two independent entries. A trusted local driver supplies three extra commitments alongside the 53 close limbs. It cannot authorize any of the vault's payments.
+The [joint proof and exit run](../scripts/rehearsal.py) uses the same entry statement, encrypted opening and signed receipt. It exercises payment replay and vesting after the simulated outage. This is a single-host experiment. The same disposable verification key checks two independent entries. The two verifiers check exactly the 53 close limbs, including three blinded roots. The driver still authenticates the source records, checks the private SHA-256 paths and restores the archive. This experimental relation is unsuitable for real payments.
 
 | Check | Local evidence | Remaining requirement |
 | --- | --- | --- |

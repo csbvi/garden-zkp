@@ -1,16 +1,21 @@
 """Local spec tests for the synthetic entry profile."""
 
 import unittest
-from copy import deepcopy
+from copy import copy, deepcopy
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
+from integration.receipts import fold, root
+from integration.reader import inspect, member
+from integration.records import DAY, digest
+from proof.roots import EntryBinding, ROOTS, SCALAR_MODULUS, public_words, split
 from recovery.fixture import rehearse
 from scripts.envelope import limbs
 
 
 class Entry(unittest.TestCase):
     def setUp(self):
-        self.fixture = rehearse()
+        self.fixture = rehearse(bind=EntryBinding)
 
     def test_real_constraint_and_cross_verification_path(self):
         self.assertTrue((Path(__file__).parent / 'close.circom').is_file())
@@ -20,7 +25,7 @@ class Entry(unittest.TestCase):
 
     def test_reject_mutated_reference_witnesses(self):
         from proof.negative import hostile_witnesses
-        self.assertEqual(hostile_witnesses(), 5)
+        self.assertEqual(hostile_witnesses(), 9)
 
     def test_reject_signed_intent_for_different_action_or_holder(self):
         from proof.run import sources
@@ -34,7 +39,7 @@ class Entry(unittest.TestCase):
 
             # Sign and archive the altered order, including its fresh receipt.
             with patch("integration.fixture.record", changed):
-                fixture = rehearse()
+                fixture = rehearse(bind=EntryBinding)
             with self.subTest(change=change), self.assertRaises(ValueError):
                 sources(fixture)
 
@@ -59,14 +64,14 @@ class Entry(unittest.TestCase):
                 return note
 
             with patch("recovery.fixture.right", prepaid):
-                fixture = rehearse()
+                fixture = rehearse(bind=EntryBinding)
             self.assertEqual(len(issued), 5)
             with self.subTest(ordinal=ordinal), self.assertRaises(ValueError):
                 sources(fixture)
 
     def test_reject_wrong_package(self):
         from proof.run import sources
-        self.fixture.archive = rehearse().archive
+        self.fixture.archive = rehearse(bind=EntryBinding).archive
         with self.assertRaises(ValueError):
             sources(self.fixture)
 
@@ -80,6 +85,46 @@ class Entry(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 sources(self.fixture)
 
+    def test_reject_plain_fixture(self):
+        from proof.run import sources
+        with self.assertRaises(ValueError):
+            sources(rehearse())
+
+    def test_no_modular_aliases(self):
+        record = self.fixture.public["statement"]
+        for field in ROOTS:
+            self.assertEqual(len(public_words(dict(record, **{field: str(SCALAR_MODULUS - 1)}))), 53)
+            for bad in (SCALAR_MODULUS, int(record[field]) + SCALAR_MODULUS):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    public_words(dict(record, **{field: str(bad)}))
+
+    def test_openings_and_paths_are_checked(self):
+        from proof.run import sources
+        f = self.fixture
+        for field in ("opening_salt", "entry_salt"):
+            bad = copy(f)
+            bad.binding = replace(f.binding, **{field: getattr(f.binding, field) ^ 1})
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                sources(bad)
+        for field in ("candidate", "state_path", "disposition_path"):
+            bad = copy(f)
+            changed = list(getattr(f, field))
+            changed[0] ^= 1
+            setattr(bad, field, changed)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                sources(bad)
+
+    def test_successor_binds_archive_and_excludes_itself(self):
+        f = self.fixture
+        record = f.public['statement']
+        outcome = member(f, inspect(f.public, f.anchor, f.observers, 3*DAY))
+        state = fold(digest('state', outcome), f.index, f.state_path)
+        for field in ('sequence', 'catalog_root', 'funding_root', 'recovery_root', 'archive_digest', 'next_root'):
+            changed = dict(record, **{field: str(int(record[field]) ^ 1)})
+            successor = f.binding.successor(changed, state, outcome)
+            with self.subTest(field=field):
+                self.assertEqual(successor == int(record['next_root']), field == 'next_root')
+
     def test_two_source_projections(self):
         from proof.run import sources
         public, opening, order = sources(self.fixture)
@@ -90,6 +135,9 @@ class Entry(unittest.TestCase):
         self.assertEqual(order['net'], 85000)
         self.assertEqual(order['gross'][self.fixture.index], 100000)
         self.assertEqual(sum(order['mask']), 1)
+        self.assertEqual(order['candidateTree'], split(root(self.fixture.candidate)))
+        self.assertNotIn('stateTree', order)
+        self.assertNotIn('candidateTree', opening)
         self.assertNotIn('gross', opening)
         self.assertNotIn('holders', order)
 

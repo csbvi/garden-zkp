@@ -6,24 +6,20 @@ use snforge_std::fs::{FileTrait, read_txt};
 use snforge_std::{DeclareResultTrait, declare};
 
 fn expected_inputs(words: Span<felt252>) -> Array<u256> {
-    assert(words.len() == 112, 'wrong input width');
+    assert(words.len() == 53, 'wrong input width');
     let mut inputs = array![];
-    for i in 0_u32..56_u32 {
-        let low: u128 = (*words.at(i * 2)).try_into().unwrap();
-        let high: u128 = (*words.at(i * 2 + 1)).try_into().unwrap();
-        if i < 53 {
-            assert(high == 0, 'oversized close limb');
-        }
-        inputs.append(u256 { low, high });
+    for word in words {
+        let low: u128 = (*word).try_into().unwrap();
+        inputs.append(u256 { low, high: 0 });
     }
     inputs
 }
 
 fn matches(actual: Span<u256>, expected: Span<u256>) -> bool {
-    if actual.len() != 56 || expected.len() != 56 {
+    if actual.len() != 53 || expected.len() != 53 {
         return false;
     }
-    for i in 0_u32..56_u32 {
+    for i in 0_u32..53_u32 {
         if *actual.at(i) != *expected.at(i) {
             return false;
         }
@@ -33,9 +29,9 @@ fn matches(actual: Span<u256>, expected: Span<u256>) -> bool {
 
 fn check_inputs(actual: Span<u256>, expected: Span<u256>) {
     assert(matches(actual, expected), 'wrong entry');
-    for changed in 0_u32..56_u32 {
+    for changed in 0_u32..53_u32 {
         let mut wrong = array![];
-        for i in 0_u32..56_u32 {
+        for i in 0_u32..53_u32 {
             let word = *expected.at(i);
             wrong.append(if changed == i {
                 word + 1

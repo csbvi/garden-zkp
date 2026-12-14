@@ -18,7 +18,9 @@ The fixture issuer accepts single-use evidence IDs scoped to its lifetime. Point
 
 ## Member and recovery handoff
 
-`integration.fixture.rehearse()` performs the scaled entry with ephemeral keys. Pass an optional `archive(core, view_public_key, outcome)` callback returning two unsigned integers in the order recovery root, archive digest. The core omits both fields to avoid a circular commitment. Without the callback these are serialization sentinels. The submitted outcome, signed intent and view secret are private fixture data. Do not serialize or log the fixture object.
+`integration.fixture.rehearse()` performs the scaled entry with ephemeral keys. Pass an optional `archive(core, view_public_key, outcome)` callback returning two unsigned integers in the order recovery root, archive digest. The core omits both fields to avoid a circular commitment. Without the callback these are serialization sentinels. Both fixture modes use the vault's Stark Poseidon receipt prefix for a day-two deposit of 100,000 units. The seed has a zero prefix, first deposit cursor at 1 and empty score queue. The new deposit uses payer 101, ID 8, target 9, kind 1, index 2 and original day 0.
+
+The ordinary fixture uses the raw SHA-256 inbox and state trees directly. The [proof rehearsal](../proof/README.md) wraps them in blinded BN254 commitments, binds the encrypted disposition to that inbox, and retains the private path checks. The archive core uses the raw state tree in the successor position before the proof rehearsal derives the final successor. Both modes sign the finished observation. The submitted outcome, signed intent and view secret are private fixture data. Do not serialize or log the fixture object.
 
 An entry of 0.100000 TST costs a non-refundable 0.015000 TST fee. The 0.085000 TST principal activates at the next opening. Backers collectively share 20% of any gross award. The term is 406 days and earnings can be zero. Quote calculations use integers, with the UTC boundary preserved through local timezone conversion.
 

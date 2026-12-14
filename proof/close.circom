@@ -2,10 +2,10 @@ pragma circom 2.2.0;
 include "./poseidon.circom";
 
 // x is an integer if and only if it equals its unique little-endian expansion
-// of this length. All products and differences below use at most 129 bits.
+// of this length. The largest binary expansion here uses 129 bits.
 template Bounded(n) {
     signal input x;
-    signal bits[n];
+    signal output bits[n];
     var sum = 0;
     for (var i=0; i<n; i++) {
         bits[i] <-- (x >> i) & 1;
@@ -15,11 +15,28 @@ template Bounded(n) {
     x === sum;
 }
 
-// One accepted entry and seven dummies. The source commitments are public
-// inputs to the experiment. Setup is independent of the orders and records.
+// Reconstruct one BN254 scalar. Equality in the field alone would also
+// accept root + k*p. Compare the limbs to p-1 with one unsigned borrow.
+template CanonicalRoot() {
+    signal input low;
+    signal input high;
+    signal input value;
+    component lo = Bounded(128);
+    component hi = Bounded(128);
+    lo.x <== low;
+    hi.x <== high;
+    component difference = Bounded(129);
+    component remaining = Bounded(128);
+    difference.x <== (1 << 128) + 53438638232309528389504892708671455232 - low;
+    remaining.x <== 64323764613183177041862057485226039389 - high - 1 + difference.bits[128];
+    value === low + (1 << 128) * high;
+}
+
+// One accepted entry and seven dummies. Setup is independent of the records.
 template Close() {
     signal input publicWords[53];
-    signal input commitments[3];
+    signal input candidateTree[2];
+    signal input stateTree[2];
     signal input holders[2];
     signal input grant[2];
     signal input openingSalt;
@@ -95,44 +112,67 @@ template Close() {
     dust * (1-dust) === 0;
     holders[0] + holders[1] + net + grant[0] + grant[1] + dust === publicWords[43];
 
-    // Four ordered public chunks, without reducing any 256-bit word as a unit.
+    // SHA-256 tree digests are two private limbs each. The reader checks
+    // the paths. The circuit commits to the exact digests supplied.
+    component candidate[2];
+    component state[2];
+    for (var i=0; i<2; i++) {
+        candidate[i] = Bounded(128);
+        state[i] = Bounded(128);
+        candidate[i].x <== candidateTree[i];
+        state[i].x <== stateTree[i];
+    }
+
+    // The opening is independent of all data from the incoming day.
+    component opening = Poseidon(4);
+    opening.inputs[0] <== 1;
+    opening.inputs[1] <== openingSalt;
+    opening.inputs[2] <== holders[0];
+    opening.inputs[3] <== holders[1];
+    component previous = CanonicalRoot();
+    previous.low <== publicWords[15];
+    previous.high <== publicWords[16];
+    previous.value <== opening.out;
+
+    component order = Poseidon(7);
+    order.inputs[0] <== 2;
+    order.inputs[1] <== entrySalt;
+    order.inputs[2] <== candidateTree[0];
+    order.inputs[3] <== candidateTree[1];
+    order.inputs[4] <== slots;
+    order.inputs[5] <== total;
+    order.inputs[6] <== 1500;
+    component inbox = CanonicalRoot();
+    inbox.low <== publicWords[24];
+    inbox.high <== publicWords[25];
+    inbox.value <== order.out;
+
+    // Commit every limb in order except the successor itself. Its two
+    // positions and the last three padding positions are fixed to zero.
     component chunk[4];
     for (var i=0; i<4; i++) {
         chunk[i] = Poseidon(14);
         for (var j=0; j<14; j++) {
             var k = 14*i+j;
-            if (k < 53) chunk[i].inputs[j] <== publicWords[k];
+            if (k < 53 && k != 41 && k != 42) chunk[i].inputs[j] <== publicWords[k];
             else chunk[i].inputs[j] <== 0;
         }
     }
-    component opening = Poseidon(6);
-    opening.inputs[0] <== 1;
-    opening.inputs[1] <== openingSalt;
-    opening.inputs[2] <== chunk[0].out;
-    opening.inputs[3] <== chunk[1].out;
-    opening.inputs[4] <== holders[0];
-    opening.inputs[5] <== holders[1];
-    opening.out === commitments[0];
-
-    component order = Poseidon(6);
-    order.inputs[0] <== 2;
-    order.inputs[1] <== entrySalt;
-    order.inputs[2] <== chunk[2].out;
-    order.inputs[3] <== slots;
-    order.inputs[4] <== total;
-    order.inputs[5] <== 1500;
-    order.out === commitments[1];
-
-    component outputNote = Poseidon(8);
+    component outputNote = Poseidon(13);
     outputNote.inputs[0] <== 3;
     outputNote.inputs[1] <== openingSalt;
-    outputNote.inputs[2] <== chunk[3].out;
-    outputNote.inputs[3] <== net;
-    outputNote.inputs[4] <== charge;
-    outputNote.inputs[5] <== grant[0];
-    outputNote.inputs[6] <== grant[1];
-    outputNote.inputs[7] <== dust;
-    outputNote.out === commitments[2];
+    outputNote.inputs[2] <== stateTree[0];
+    outputNote.inputs[3] <== stateTree[1];
+    for (var i=0; i<4; i++) outputNote.inputs[4+i] <== chunk[i].out;
+    outputNote.inputs[8] <== net;
+    outputNote.inputs[9] <== charge;
+    outputNote.inputs[10] <== grant[0];
+    outputNote.inputs[11] <== grant[1];
+    outputNote.inputs[12] <== dust;
+    component next = CanonicalRoot();
+    next.low <== publicWords[41];
+    next.high <== publicWords[42];
+    next.value <== outputNote.out;
 }
 
-component main {public [publicWords, commitments]} = Close();
+component main {public [publicWords]} = Close();
