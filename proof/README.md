@@ -13,7 +13,7 @@ export PATH="$PWD/proof/node_modules/.bin:$PATH"
 python3 -B -m unittest proof.test_entry -v
 ```
 
-Use Python 3.13, Node 22 and the following dependencies.
+Use Python 3.13, Node 22 and the following dependencies. The lockfile selects bfj 7.0.2 within snarkjs's supported range. This omits an unused JSONPath dependency that pinned an [affected Underscore release](https://github.com/advisories/GHSA-qpx9-hpmf-5gmw). Recheck the dependency tree before changing the override.
 
 | Component | Pin | Upstream license |
 | --- | --- | --- |
