@@ -37,7 +37,11 @@ fn check_inputs(actual: Span<u256>, expected: Span<u256>) {
         let mut wrong = array![];
         for i in 0_u32..56_u32 {
             let word = *expected.at(i);
-            wrong.append(if changed == i { word + 1 } else { word });
+            wrong.append(if changed == i {
+                word + 1
+            } else {
+                word
+            });
         }
         assert(!matches(actual, wrong.span()), 'accepted changed entry');
     }
