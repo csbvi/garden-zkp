@@ -1,6 +1,6 @@
 # Garden ZKP
 
-Garden ZKP is an experimental Cairo vault for a fixed-supply test token. This repository runs local rehearsals with synthetic data. **Do not fund or deploy this build.** The [contract manifest](protocol/contracts-v0.2.0-local.json) has no deployment or authorized verification keys. The [asset registry](deployments/sepolia.json) lists no live token. There is no mainnet configuration.
+Garden ZKP is an experimental Cairo vault for a fixed-supply test token. Only [TestAsset v0.1.0](deployments/sepolia.json) is live on Starknet Sepolia. Its 1,000 TST are test units with six decimals. The vault runs locally with synthetic data. **Do not fund or deploy the experimental vault.** The [contract manifest](protocol/contracts-v0.2.0-local.json) has no vault deployment or authorized verification keys. There is no mainnet configuration.
 
 ## What to run
 
@@ -42,7 +42,8 @@ A passing local workflow does not establish censorship resistance, anonymity, se
 | Symbol | `TST` |
 | Precision | 6 decimals |
 | Issuance | 1,000,000,000 base units, allocated once at construction |
-| Deployment | [Sepolia registry](deployments/sepolia.json) |
+| Address | [`0x36ba4d56fcc9a81594b4ad04d55002520664437ffd4a077cbf893f3c9a480e5`](https://sepolia.voyager.online/contract/0x36ba4d56fcc9a81594b4ad04d55002520664437ffd4a077cbf893f3c9a480e5) |
+| Class and receipts | [Sepolia registry](deployments/sepolia.json) |
 
 The constructor rejects other networks. The contract exposes standard [OpenZeppelin ERC-20](https://docs.openzeppelin.com/contracts-cairo/4.x/erc20) methods. There is no additional issuer, upgrade key or redemption mechanism. Identify assets by network, address and class hash. A symbol is insufficient.
 
@@ -65,7 +66,7 @@ The Cairo tests exercise supply, the smallest transferable quantity, insufficien
 
 Run `python3 -B scripts/verify_sepolia.py` for a read-only check. The script compares [Starkscan](https://starkscan.co/docs/rpc) and [PublicNode](https://starknet.publicnode.com/) at a common accepted block. It checks the pinned STRK class, 18 decimals and block freshness. No account, key or transaction is needed.
 
-An empty registry returns `unconfigured`. Use `--require-asset` to fail in this state. Once a deployment is recorded, the verifier checks the registered class, precision and fixed supply at the same block. Both nodes must also return successful declaration and deployment receipts in canonical blocks, in that order. The verifier checks the declared class, the class at the deployment block, the sole constructor argument and one mint of exactly 1,000,000,000 base units from the token contract to that recipient. It accepts a single Cairo 1 account call to `deploy_contract` or `deployContract`. The two RPCs must agree on the full deployment calldata and transaction positions. These are checks against the two nodes. Independently review the class artifact, deployer and intended recipient before accepting a registry change.
+Run `python3 -B scripts/verify_sepolia.py --require-asset` to check the live deployment and fail if the registry is empty. The verifier checks the registered class, precision and fixed supply at the same block. Both nodes must also return successful declaration and deployment receipts in canonical blocks, in that order. The verifier checks the declared class, the class at the deployment block, the sole constructor argument and one mint of exactly 1,000,000,000 base units from the token contract to that recipient. It accepts a single Cairo 1 account call to `deploy_contract` or `deployContract`. The two RPCs must agree on the full deployment calldata and transaction positions. These are checks against the two nodes. Independently review the class artifact, deployer and intended recipient before accepting a registry change.
 
 ## Recording a deployment
 
