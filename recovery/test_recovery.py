@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from integration.reader import inspect, member
 from integration.records import DAY, canonical, digest, sign
 from integration.receipts import encrypt
+from proof.run import share
 from scripts.envelope import ROOT
 
 from recovery.archive import Archive, Replica, available, restore
@@ -256,14 +257,16 @@ class Recovery(unittest.TestCase):
         pinned, backups = preserve(3, positions)
         expected = reference_award(positions, scores, budget)
         self.assertEqual(expected, ([1, 2, 1, 21, 62], 1, 1))
-        # Keep public inputs, binding and conservation intact. Even unanimous
-        # outputs must fail the pairing check if two recipient grants are swapped.
+        # Keep the pads, binding and total intact. Adjust both masked amounts
+        # by the grant difference to swap the two underlying recipient grants.
         def check_swapped(work, facts, binding):
             verified = _verify(work, facts, binding)
             for i in range(3):
                 path = work / f'public{i}.json'
                 vector = json.loads(path.read_text())
-                vector[0], vector[1] = vector[1], vector[0]
+                delta = expected[0][1] - expected[0][0]
+                vector[0] = str((int(vector[0]) + delta) % PRIME)
+                vector[1] = str((int(vector[1]) - delta) % PRIME)
                 path.write_text(json.dumps(vector))
             with self.assertRaisesRegex(RuntimeError, 'snarkjs groth16'):
                 _verify(work, facts, binding)
@@ -272,6 +275,46 @@ class Recovery(unittest.TestCase):
         with patch('recovery.award._verify', check_swapped):
             actual = prove(pinned, backups[::-2], scores, budget, 17, keys=self.keys)
         self.assertEqual(actual, expected)
+
+    def test_fresh_private_inputs_and_masked_public_signals(self):
+        positions, scores, budget = [67, 89, 37], [137, 173], 9876543
+        pinned, backups = preserve(3, positions)
+        expected = reference_award(positions, scores, budget)
+        context = 911 + (1213 << 128)
+        history = []
+
+        def check_public(work, facts, binding):
+            masked = _verify(work, facts, binding)
+            public = list(map(int, json.loads((work / 'public0.json').read_text())))
+            self.assertEqual(public, [*masked, binding, 1, 2, budget, 911, 1213])
+            self.assertTrue(set(public).isdisjoint([*scores, *expected[0]]))
+            history.append(public[:8])
+            return masked
+
+        with patch('recovery.award._verify', check_public), patch('recovery.award.share', wraps=share) as source:
+            for _ in range(2):
+                result = prove(pinned, backups[:2], scores, budget, context, keys=self.keys)
+                self.assertEqual(result, expected)
+        self.assertEqual(len(history), 2)
+        self.assertTrue(all(a != b for a, b in zip(*history, strict=True)))
+        self.assertEqual(source.call_count, 2)
+        first, second = [call.args[3] for call in source.call_args_list]
+        self.assertTrue(first['scoreSalt'] != second['scoreSalt'])
+        self.assertTrue(all(a != b for a, b in zip(first['pads'], second['pads'], strict=True)))
+
+    def test_inconsistent_private_score_holds_reserve(self):
+        def substitute(work, public, name, private):
+            altered = [private['scores'][0]+1, private['scores'][1]]
+            share(work, public, name, dict(private, scores=altered))
+
+        sim = outage(award_keys=self.keys)
+        v = sim.vault
+        v.freeze(v.due)
+        before = (v.custody(), v.budget, set(v.roots))
+        with patch('recovery.award.share', substitute), self.assertRaises(ValueError):
+            v.complete(sim.backups[:2], sim.score())
+        self.assertIsNone(v.settled)
+        self.assertEqual((v.custody(), v.budget, set(v.roots)), before)
 
     def test_authenticated_inconsistent_shares_hold_the_reserve(self):
         # The sender commits and correctly encrypts a different blind in share

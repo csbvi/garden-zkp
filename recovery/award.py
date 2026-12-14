@@ -1,16 +1,17 @@
-"""Local collaborative award proof. Only the result vector goes to the packager."""
+"""Local collaborative award proof. Mask every result until all proof checks pass."""
 from contextlib import contextmanager, nullcontext
 from hashlib import sha256
 import json
 from pathlib import Path
+from secrets import randbelow
 import shutil
 import sys
 from tempfile import TemporaryDirectory
 
 from integration.records import canonical, require, uint
 from proof.roots import commit, split
-from proof.run import execute, merge, network, setup, three
-from .shares import select
+from proof.run import execute, merge, network, setup, share, three
+from .shares import PRIME, select
 
 HERE = Path(__file__).resolve().parent
 CIRCUIT = ('close.circom', 'poseidon.circom', 'poseidon_constants.circom')
@@ -28,48 +29,58 @@ def prepare():
             shutil.copyfile(modules / 'circomlib/circuits' / lib, work / lib)
         execute(work, 'circom2', CIRCUIT[0], '--r1cs', '--O2')
         circuit = sha256((work / 'close.r1cs').read_bytes()).hexdigest()
-        key = setup(work, power=11)
+        key = setup(work, power=12)
         print(f'Award R1CS sha256 {circuit}, disposable VK sha256 {key}', flush=True)
         yield work
 
 
-def _split(work, facts, side, basis, successor):
-    # Give each splitter a separate input directory and one key through stdin.
-    # Only the three .shared files leave that directory.
+@contextmanager
+def _source(work):
+    # Only the three .shared files leave each input directory.
     with TemporaryDirectory(dir=work) as directory:
         source = Path(directory)
         for file in CIRCUIT:
             (source / file).hardlink_to(work / file)
-        request = dict(work=directory, facts=facts, side=side, basis=basis,
-                       secret=successor.key.private_bytes_raw().hex(),
-                       ciphertext=successor.ciphertext.hex())
-        execute(HERE.parent, sys.executable, '-B', '-m', 'recovery.shares', data=canonical(request))
+        yield source
         for path in source.glob('*.shared'):
             path.rename(work / path.name)
 
 
+def _split(work, facts, side, basis, successor):
+    with _source(work) as source:
+        request = dict(work=str(source), facts=facts, side=side, basis=basis,
+                       secret=successor.key.private_bytes_raw().hex(),
+                       ciphertext=successor.ciphertext.hex())
+        execute(HERE.parent, sys.executable, '-B', '-m', 'recovery.shares', data=canonical(request))
+
+
 def _verify(work, facts, binding):
-    grants = None
+    masked = None
     for i in range(3):
         public = f'public{i}.json'
         vector = json.loads((work / public).read_text())
-        require(len(vector) == 15 and vector[7:] == list(map(str, [binding, *facts])))
-        values = [uint(int(word)) for word in vector[:7]]
-        require(vector[:7] == list(map(str, values)) and sum(values) == facts[4])
-        require(grants is None or grants == values)
+        require(len(vector) == 13 and vector[7:] == list(map(str, [binding, *facts])))
+        values = [int(word) for word in vector[:7]]
+        require(vector[:7] == list(map(str, values)) and all(0 <= v < PRIME for v in values))
+        require(masked is None or masked == values)
         verified = execute(work, 'snarkjs', 'groth16', 'verify', 'vk.json', public, f'proof{i}.json')
         require('OK!' in verified)
-        grants = values
-    return grants[:5], grants[5], grants[6]
+        masked = values
+    return masked
 
 
 def prove(pinned, backups, scores, budget, context, *, keys=None):
     """Verify a fresh REP3 proof before making grant amounts available to the driver."""
     (i, first), (j, second) = select(pinned, backups)
     require(len(scores) == 2)
-    facts = [i, j, *(uint(s, 32) for s in scores), uint(budget), *split(context)]
+    facts = [i, j, uint(budget), *split(context)]
     basis = pinned[0]
-    binding = commit([5, basis, *facts[2:]])
+    scores = [uint(s, 32) for s in scores]
+    salt = randbelow(PRIME)
+    pads = [randbelow(PRIME) for _ in range(7)]
+    decision = commit([11, salt, *scores])
+    mask = commit([12, *pads])
+    binding = commit([5, basis, decision, mask, *facts[2:]])
     with (prepare() if keys is None else nullcontext(keys)) as prepared, \
             TemporaryDirectory(prefix='award-') as directory:
         work = Path(directory)
@@ -77,11 +88,16 @@ def prove(pinned, backups, scores, budget, context, *, keys=None):
             (work / file).hardlink_to(prepared / file)
         _split(work, facts, 'left', basis, first)
         _split(work, facts, 'right', basis, second)
-        merge(work)
+        with _source(work) as source:
+            share(source, {'facts': facts}, 'award', dict(scores=scores, scoreSalt=salt, pads=pads))
+        merge(work, 'award')
         network(work)
         three(work, lambda n: ['generate-witness', '--input', f'in{n}', '--out', f'w{n}',
                                '--circuit', CIRCUIT[0], '-O2'])
         three(work, lambda n: ['generate-proof', 'groth16', '--witness', f'w{n}', '--out',
                                f'proof{n}.json', '--zkey', 'close.zkey', '--public-input',
                                f'public{n}.json'])
-        return _verify(work, facts, binding)
+        masked = _verify(work, facts, binding)
+    values = [uint((word-pad) % PRIME) for word, pad in zip(masked, pads, strict=True)]
+    require(sum(values) == budget)
+    return values[:5], values[5], values[6]

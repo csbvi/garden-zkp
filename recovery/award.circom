@@ -29,11 +29,14 @@ template Floor(width) {
 }
 
 template Award() {
-    // Two successor indices, two authenticated scores, budget, context limbs.
-    signal input facts[7];
+    // Two successor indices, budget, context limbs.
+    signal input facts[5];
+    signal input scores[2];
+    signal input scoreSalt;
+    signal input pads[7];
     signal input left[4];
     signal input right[4];
-    // Holder grants, owner grants, global carry, local residue, binding.
+    // Seven independently masked values and a binding to the three sources.
     signal output result[8];
 
     // Strictly ordered pairs (1,2), (1,3), (2,3).
@@ -53,16 +56,26 @@ template Award() {
         opening[i] <== left[i] + factor*(left[i] - right[i]);
         snapshot.inputs[i+3] <== opening[i];
     }
+    component decision = Poseidon(4);
+    decision.inputs[0] <== 11;
+    decision.inputs[1] <== scoreSalt;
+    decision.inputs[2] <== scores[0];
+    decision.inputs[3] <== scores[1];
+    component mask = Poseidon(8);
+    mask.inputs[0] <== 12;
+    for (var i=0; i<7; i++) mask.inputs[i+1] <== pads[i];
     component binding = Poseidon(7);
     binding.inputs[0] <== 5;
     binding.inputs[1] <== snapshot.out;
-    for (var i=2; i<7; i++) binding.inputs[i] <== facts[i];
+    binding.inputs[2] <== decision.out;
+    binding.inputs[3] <== mask.out;
+    for (var i=2; i<5; i++) binding.inputs[i+2] <== facts[i];
     result[7] <== binding.out;
 
     component budget = Unsigned(64);
-    budget.x <== facts[4];
+    budget.x <== facts[2];
     signal total;
-    total <== facts[2] + facts[3];
+    total <== scores[0] + scores[1];
     signal zero;
     zero <-- (total == 0);
     zero * (1-zero) === 0;
@@ -71,9 +84,9 @@ template Award() {
     component award[2];
     for (var i=0; i<2; i++) {
         score[i] = Unsigned(32);
-        score[i].x <== facts[i+2];
+        score[i].x <== scores[i];
         award[i] = Floor(33);
-        award[i].n <== facts[4] * facts[i+2];
+        award[i].n <== budget.x * scores[i];
         award[i].d <== total + zero;
     }
     // 2,000 basis points on node 1. Node 2 has no historical LP.
@@ -91,12 +104,12 @@ template Award() {
         share[i] = Floor(66);
         share[i].n <== pot.q * opening[i];
         share[i].d <== supply;
-        result[i] <== share[i].q;
+        result[i] <== share[i].q + pads[i];
     }
-    result[3] <== award[0].q - pot.q;
-    result[4] <== award[1].q;
-    result[5] <== facts[4] - award[0].q - award[1].q;
-    result[6] <== pot.q - result[0] - result[1] - result[2];
+    result[3] <== award[0].q - pot.q + pads[3];
+    result[4] <== award[1].q + pads[4];
+    result[5] <== budget.x - award[0].q - award[1].q + pads[5];
+    result[6] <== pot.q - share[0].q - share[1].q - share[2].q + pads[6];
 }
 
 component main {public [facts]} = Award();

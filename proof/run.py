@@ -149,11 +149,13 @@ def share(work, public, name, source):
         path.unlink()
 
 
-def merge(work):
+def merge(work, *additional):
     def combine(i, second, reject=False):
-        execute(work, "co-circom", "merge-input-shares", "--inputs", f"opening.json.{i}.shared",
-                "--inputs", second, "--circuit", "close.circom", "--out", f"in{i}", *COMMON,
-                reject=reject)
+        inputs = ["--inputs", f"opening.json.{i}.shared", "--inputs", second]
+        for name in additional:
+            inputs.extend(["--inputs", f"{name}.json.{i}.shared"])
+        execute(work, "co-circom", "merge-input-shares", *inputs, "--circuit", "close.circom",
+                "--out", f"in{i}", *COMMON, reject=reject)
 
     # Stop at share ingestion on loss or truncation. No aborted proof is published.
     (work / "truncated").write_bytes((work / "order.json.0.shared").read_bytes()[:3])
