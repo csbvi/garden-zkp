@@ -27,6 +27,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "openzeppelin_security"
+version = "4.0.1"
+source = "registry+https://scarbs.xyz/"
+checksum = "sha256:8d99442e02746bce798b02a72a6a8891bcabc11473471dfa003bce89bd3f5f5d"
+dependencies = [
+ "openzeppelin_interfaces",
+]
+
+[[package]]
 name = "openzeppelin_token"
 version = "4.0.1"
 source = "registry+https://scarbs.xyz/"
@@ -52,6 +61,7 @@ name = "sepolia_asset"
 version = "0.1.0"
 dependencies = [
  "openzeppelin_interfaces",
+ "openzeppelin_security",
  "openzeppelin_token",
  "snforge_std",
 ]

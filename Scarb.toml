@@ -8,10 +8,11 @@ scarb-version = "=2.18.0"
 [dependencies]
 starknet = "=2.18.0"
 openzeppelin_token = "=4.0.1"
+openzeppelin_interfaces = "=2.2.0"
+openzeppelin_security = "=4.0.1"
 
 [dev-dependencies]
 assert_macros = "=2.18.0"
-openzeppelin_interfaces = "=2.2.0"
 snforge_std = "=0.59.0"
 
 [[target.starknet-contract]]

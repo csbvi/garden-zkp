@@ -1,0 +1,32 @@
+{
+  "status": "provisional",
+  "profile": "local-v1",
+  "chain": "SN_SEPOLIA",
+  "deployment": null,
+  "contracts": {
+    "TestAsset": {
+      "abi": "abi/v0.1.0/TestAsset.json",
+      "abi_sha256": "2aab1870d4709acd96887b50deb2e0aced188b943888c9c32c318f9b3ee7df8c"
+    },
+    "GardenVault": {
+      "abi": "abi/v0.2.0-local/GardenVault.json",
+      "abi_sha256": "b9f9943bd3b36d914a2beff23d4a468d5f4e25aedecebc520b6983cb84d663f8"
+    },
+    "CheckpointReader": {
+      "abi": "abi/v0.2.0-local/CheckpointReader.json",
+      "abi_sha256": "b7dccc2798125803989963c0623b46e4669ee13340894f1cfcada7432c98723f"
+    }
+  },
+  "verification_keys": null,
+  "relations": [
+    "seal",
+    "catch_up",
+    "collect",
+    "spend_frozen",
+    "challenge",
+    "rotate_authority",
+    "complete_frozen",
+    "correct_frozen"
+  ],
+  "confirmation_policy": null
+}
