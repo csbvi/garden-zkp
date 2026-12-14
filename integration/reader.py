@@ -80,6 +80,7 @@ def member(fixture, seen):
     require(promise['day'] == s['earning_day'] and promise['leaf'] == digest('intent', intent))
     require(promise['index'] == fixture.index)
     b = authenticate(intent, fixture.spender, fixture.offer, submitted, fixture.epoch)
+    require(b['action'] == 'enter')
     require(len(fixture.owners) == len(fixture.offers) == PROFILE['capacity']['nodes'])
     require(fixture.owner == fixture.owners[0])
     rounds = set()

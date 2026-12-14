@@ -22,6 +22,22 @@ class Entry(unittest.TestCase):
         from proof.negative import hostile_witnesses
         self.assertEqual(hostile_witnesses(), 5)
 
+    def test_reject_signed_intent_for_different_action_or_holder(self):
+        from proof.run import sources
+        from integration.records import record
+
+        for change in ({"action": "redeem"}, {"subject": 4}):
+            def changed(purpose, **fields):
+                if purpose == "intent":
+                    fields.update(change)
+                return record(purpose, **fields)
+
+            # Sign and archive the altered order, including its fresh receipt.
+            with patch("integration.fixture.record", changed):
+                fixture = rehearse()
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                sources(fixture)
+
     def test_reject_swapped_views(self):
         from proof.run import sources
         views = self.fixture.other_views

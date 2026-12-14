@@ -41,6 +41,7 @@ def sources(fixture):
         require(all(note["paid"] == 0 for note in package["rights"]))
         return package
 
+    require(fixture.intent["body"]["subject"] == 3)
     holder = opening_for(3, fixture.view, 1)
     require(holder["entry"] == digest("state", outcome))
     require(holder["rights"][0]["amount"] == outcome["principal"])
