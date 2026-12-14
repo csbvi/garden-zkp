@@ -19,7 +19,7 @@ pub mod GardenVault {
     };
     use super::super::protocol::{
         ADMISSION, CHALLENGE, Catalog, Checkpoint, Custody, DAY, GRACE, IGardenReadV1, IVault, LOCK,
-        Outcome, Payment, Profile, Roles, SEAL, Status, Target, read_id,
+        LOCK_END, Outcome, Payment, Profile, Roles, SEAL, Status, Target, read_id,
     };
 
     component!(path: ReentrancyGuardComponent, storage: guard, event: Guard);
@@ -75,7 +75,6 @@ pub mod GardenVault {
         funding: u64,
         ledger: u64,
         tickets: u64,
-        funded: Map<u32, bool>,
         adjustments: Map<felt252, bool>,
         daily: u64,
         settled: Map<u32, bool>,
@@ -334,7 +333,6 @@ pub mod GardenVault {
                 } else {
                     assert(day == original, 'funding day');
                     self.daily.write(self.daily.read() + amount);
-                    self.funded.write(day, true);
                 }
                 let idx = self.fund_end.read() + 1;
                 self.fund_end.write(idx);
@@ -664,9 +662,15 @@ pub mod GardenVault {
             }
             assert(get_caller_address() == self.roles.read().issuer, 'issuer');
             let end: u64 = (day.into() + 1_u64) * DAY;
+            // A finalized opening can carry a hidden budget even without new
+            // reward receipts. Only the proof can determine its actual amount.
+            // At freeze the one unsealed day may still hold direct rewards.
+            let current = self.day.read();
+            let closed = day < current && self.catalogs.read(day).eligible != 0;
+            let stalled = self.frozen.read() && day == current && self.daily.read() != 0;
             assert(
                 get_block_timestamp() >= end
-                    && self.funded.read(day)
+                    && (closed || stalled)
                     && !self.decided.read(day)
                     && commitment != 0,
                 'decision',
@@ -687,7 +691,7 @@ pub mod GardenVault {
             self.live();
             assert(get_caller_address() == self.roles.read().catalog, 'catalog');
             let now = get_block_timestamp();
-            assert(now >= self.start() + LOCK && now < self.start() + CHALLENGE, 'lock window');
+            assert(now >= self.start() + LOCK && now < self.start() + LOCK_END, 'lock window');
             assert(self.inbox.read() == 0 && inbox != 0, 'inbox');
             self.inbox.write(inbox);
             self.guard.end();

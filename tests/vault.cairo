@@ -524,3 +524,76 @@ fn frozen_cash_uses_the_same_spent_set() {
     assert_eq!(t.vault.custody().tickets, 12000);
     assert_eq!(t.token.balance_of(address(151)), 8000);
 }
+
+#[test]
+#[feature("safe_dispatcher")]
+fn carry_only_day_accepts_one_final_score_after_an_all_zero_settlement() {
+    let t = setup();
+    t.vault.fund_day(9, 2, 100);
+    let proof = array![1].span();
+    let out = result(100, 0);
+    lock(t);
+    approve(t, out, false);
+    now(79200);
+    t.vault.seal(out, proof);
+    now(DAY);
+    as_user(t, 102);
+    // The sealed decision commitment stands for all zero points. The
+    // verifier, not the vault, checks the hidden allocation and carry.
+    let zeroes = poseidon_hash_span(array!['SCORES', 2, 0, 0, 88].span());
+    t.vault.post_decision(2, zeroes);
+    now(DAY + 75600);
+    as_user(t, 103);
+    t.vault.lock_inputs(12);
+    let mut settled = out;
+    settled.next_root = 21;
+    approve(t, settled, false);
+    now(DAY + 79200);
+    t.vault.seal(settled, proof);
+    assert_eq!(t.vault.custody().funding, 0);
+    assert_eq!(t.vault.custody().ledger, 100);
+    now(2 * DAY + 75600);
+    as_user(t, 103);
+    t.vault.lock_inputs(13);
+    let mut carried = out;
+    carried.next_root = 22;
+    approve(t, carried, false);
+    now(2 * DAY + 79200);
+    t.vault.seal(carried, proof);
+    as_user(t, 102);
+    assert!(t.safe.post_decision(4, 9).is_err());
+    now(3 * DAY);
+    assert!(t.safe.post_decision(1, 9).is_err());
+    t.vault.post_decision(4, 9);
+    assert!(t.safe.post_decision(4, 10).is_err());
+    now(3 * DAY + 75600);
+    as_user(t, 103);
+    t.vault.lock_inputs(14);
+    let mut awarded = out;
+    awarded.next_root = 23;
+    let vector = t.vault.close_statement(awarded, false);
+    assert_eq!(*vector.at(33), 0);
+    assert_eq!(*vector.at(34), 9);
+    approve(t, awarded, false);
+    now(3 * DAY + 79200);
+    t.vault.seal(awarded, proof);
+    assert_eq!(t.vault.custody().ledger, 100);
+    assert_eq!(t.vault.custody().funding, 0);
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn lock_must_leave_at_least_half_an_hour_to_challenge() {
+    let t = setup();
+    as_user(t, 103);
+    now(77400);
+    assert!(t.safe.lock_inputs(12).is_err());
+    now(79199);
+    assert!(t.safe.lock_inputs(12).is_err());
+    let other = setup();
+    as_user(other, 103);
+    now(77399);
+    other.vault.lock_inputs(12);
+    now(79200);
+    assert!(other.safe.challenge(1, array![1].span()).is_err());
+}

@@ -11,6 +11,7 @@
     "utc_day": 86400,
     "admission_end": 72000,
     "lock": 75600,
+    "lock_end": 77400,
     "challenge_end": 79200,
     "seal_deadline": 82800,
     "freeze_grace": 172800

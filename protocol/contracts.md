@@ -29,19 +29,21 @@ A public observer can call `profile`, `dependencies`, `status`, `checkpoint`, `c
 | --- | --- |
 | Payer | Deposit from the caller only. A public receipt binds the source-scoped ID, asset, amount, day and target. |
 | Funder | Fund the current known opening or an issuer-approved correction to a settled day. |
-| Issuer | Finalize an eligible funded day once after its end and authorize separately identified additive corrections. |
+| Issuer | Finalize an eligible closed day once after its end and authorize separately identified additive corrections. |
 | Catalog authority | Publish a prospective catalog commitment once and lock the ordered inbox once. |
 | Guardian | Pause new exposure. Collection, freeze, authority rotation and terminal rights remain available. No resume hook exists. |
 | Three replicas | Any two distinct replicas attest the same statement digest before acceptance. |
 | Any submitter | Relay a valid proof, freeze when due or refund a pending deposit after freeze to its original payer. |
 
-Time offsets in the [local profile](local-v1.json) use UTC seconds. Intake ends at 72,000. Lock runs from 75,600 until 79,200. An authenticated omission can challenge a lock before 79,200. An ordinary seal can succeed from 79,200 until 82,800. All upper bounds are exclusive. A seal updates custody immediately and activates economically at the next opening. A missing seal permits only a zero-inbox, zero-ticket catch-up after midnight. An unresolved authenticated challenge blocks either close. The earliest deadline among a missed close, unresolved challenge and oldest unprocessed final decision enables irreversible freeze after the configured grace period. Delayed scores without a final decision do not reset or shorten that clock.
+Time offsets in the [local profile](local-v1.json) use UTC seconds. Intake ends at 72,000. Lock runs from 75,600 until 77,400, reserving at least 1,800 seconds for challenges. An authenticated omission can challenge a lock before 79,200. An ordinary seal can succeed from 79,200 until 82,800. All upper bounds are exclusive. A seal updates custody immediately and activates economically at the next opening. A missing seal permits only a zero-inbox, zero-ticket catch-up after midnight. An unresolved authenticated challenge blocks either close. The earliest deadline among a missed close, unresolved challenge and oldest unprocessed final decision enables irreversible freeze after the configured grace period. Delayed scores without a final decision do not reset or shorten that clock.
 
 ## Verification and conservation
 
 The immutable verifier entry is `verify(statement: Span<felt252>, proof: Span<felt252>) -> felt252`. It must verify the relation and exact statement before returning the Cairo Poseidon hash of the supplied span. Malformed output, a different hash and empty proofs revert. The return digest checks the binding between the vault and its verifier. Computing this digest without validating the proof is unsafe. The dependency must be a reviewed verifier adapter.
 
 Relations start with the protocol tag, schema, chain, vault, token, rules hash, proof profile and kind. Kinds 1 and 2 use the 53 limbs of the close statement. `close_statement` reconstructs them from custody, the fixed catalog, ordered receipts, earliest decision, current authority and proposed outputs. The receipt prefix commitment combines deposits and funding in acceptance order. A no-order proof must enforce unchanged positions and no entry fees. Kinds 3 through 8 cover ticket, frozen spend, omission, authority rotation, terminal award and terminal correction. These use separate domain-tagged Cairo serialization. See [typed interfaces](../src/protocol.cairo) and the [statement constructors](../src/vault.cairo).
+
+A closed day with an eligible catalog can receive a score even when all backing comes from carry. The proof must constrain the actual reserved amount, including zero, and consume carry at most once. At freeze an unsealed day qualifies only when it holds direct reward receipts. A correction alone cannot qualify that day.
 
 A close imports every confirmed receipt through the fixed cursors. New intake is disabled during the proof window. The ledger increases by the imports and decreases by newly issued tickets. Frozen completion imports only that day's outstanding rewards or the specified outstanding correction. An original ticket and a frozen spend share a single-use marker set. Payments check exact sender and recipient deltas under one reentrancy guard. Unexpected surplus remains outside liabilities. A deficit blocks new custody risk and payments. The vault has no sweep.
 

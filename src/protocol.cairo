@@ -4,6 +4,7 @@ use starknet::{ClassHash, ContractAddress};
 pub const DAY: u64 = 86400;
 pub const ADMISSION: u64 = 72000;
 pub const LOCK: u64 = 75600;
+pub const LOCK_END: u64 = 77400;
 pub const CHALLENGE: u64 = 79200;
 pub const SEAL: u64 = 82800;
 pub const GRACE: u64 = 172800;
