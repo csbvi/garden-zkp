@@ -259,3 +259,52 @@ class Synthetic(unittest.TestCase):
                 self.assertEqual(legacy.execute('SELECT * FROM holds').fetchall(), [('3', 'active')])
             finally:
                 legacy.close()
+
+    @staticmethod
+    def resign(f):
+        from integration.reader import checkpoint
+        f.public.pop('confirmations')
+        f.public['digest'] = checkpoint(f.public['statement'], f.anchor['digest'])
+        observers = [Ed25519PrivateKey.generate() for _ in range(2)]
+        f.observers = [key.public_key() for key in observers]
+        body = record('observation', payload=digest('block', f.public))
+        f.public['confirmations'] = [sign(key, body) for key in observers]
+
+    def test_resigned_missing_commitments(self):
+        f = rehearse()
+        s = f.public['statement']
+        f.public['custody']['T'] = 1
+        f.public['custody']['L'] -= 1
+        s.update(tickets_issued='1', next_ledger_total=str(f.public['custody']['L']), ticket_root='10')
+        self.resign(f)
+        self.assertEqual(inspect(f.public, f.anchor, f.observers, 3*DAY)['status'], 'active')
+        for field in ('ticket_root', 'next_root', 'disposition_root', 'archive_digest', 'recovery_root'):
+            with self.subTest(field=field):
+                original = s[field]
+                s[field] = '0'
+                self.resign(f)
+                with self.assertRaises(ValueError):
+                    inspect(f.public, f.anchor, f.observers, 3*DAY)
+                s[field] = original
+
+    def test_recommitted_invalid_credit_amounts(self):
+        from integration.receipts import encrypt
+        f = rehearse()
+        s = f.public['statement']
+        correct = member(f, inspect(f.public, f.anchor, f.observers, 3*DAY))
+        aad = canonical([1, 3, root(f.candidate), f.index])
+        for change in [dict(cash_before=99999, cash_after=-1),
+                       dict(cash_before=2**64, cash_after=2**64-100000),
+                       dict(cash_after=False), dict(principal=85000.0), dict(fee=15000.0)]:
+            with self.subTest(fields=change):
+                outcome = dict(correct, **change)
+                f.outcome = encrypt(f.view.public_key(), outcome, aad)
+                dispositions = padded({f.index: digest('outcome', f.outcome.hex())})
+                state = padded({f.index: digest('state', outcome)})
+                f.disposition_path = path(dispositions, f.index)
+                f.state_path = path(state, f.index)
+                s.update(next_root=str(root(state)), disposition_root=str(root(dispositions)))
+                self.resign(f)
+                seen = inspect(f.public, f.anchor, f.observers, 3*DAY)
+                with self.assertRaises(ValueError):
+                    member(f, seen)

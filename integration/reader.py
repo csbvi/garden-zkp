@@ -53,6 +53,7 @@ def inspect(public, anchor, observers, now):
     for key in ('catalog_root', 'eligible_root', 'offer_root', 'next_root', 'inbox_root',
                 'disposition_root', 'recovery_root', 'archive_digest'):
         require(s[key] != 0)
+    require(s['tickets_issued'] == 0 or s['ticket_root'] != 0)
     offset = uint(payload['sealed']) - s['earning_day']*DAY
     require(PROFILE['seconds']['challenge_end'] <= offset < PROFILE['seconds']['seal_deadline'])
     require(uint(now) >= payload['sealed'])
@@ -96,6 +97,8 @@ def member(fixture, seen):
     require(result['commitment'] == commitment and result['effective'] == s['effective_at'])
     require(fold(digest('state', result), idx, fixture.state_path) == s['next_root'])
     require(type(result['accepted']) is bool)
+    for key in ('cash_before', 'cash_after', 'principal', 'fee'):
+        uint(result[key])
     if result['accepted']:
         require(result['fee'] == q['fee'] and result['principal'] == q['principal'])
         require(result['cash_before'] - result['cash_after'] == q['gross'])
