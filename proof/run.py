@@ -152,7 +152,7 @@ def share(work, public, name, source):
         path.unlink()
 
 
-def merge(work, *additional):
+def merge(work, *additional, test_ingestion=True):
     def combine(i, second, reject=False):
         inputs = ["--inputs", f"opening.json.{i}.shared", "--inputs", second]
         for name in additional:
@@ -160,11 +160,12 @@ def merge(work, *additional):
         execute(work, "co-circom", "merge-input-shares", *inputs, "--circuit", "close.circom",
                 "--out", f"in{i}", *COMMON, reject=reject)
 
-    # Stop at share ingestion on loss or truncation. No aborted proof is published.
-    (work / "truncated").write_bytes((work / "order.json.0.shared").read_bytes()[:3])
-    for bad in ("withheld", "truncated"):
-        combine(0, bad, reject=True)
-        require(not (work / "in0").exists())
+    if test_ingestion:
+        # Stop at share ingestion on loss or truncation. No aborted proof is published.
+        (work / "truncated").write_bytes((work / "order.json.0.shared").read_bytes()[:3])
+        for bad in ("withheld", "truncated"):
+            combine(0, bad, reject=True)
+            require(not (work / "in0").exists())
     for i in range(3):
         combine(i, f"order.json.{i}.shared")
 
@@ -186,11 +187,11 @@ def three(work, command):
                 job.wait()
 
 
-def collaborate(work, words, opening, order):
+def collaborate(work, words, opening, order, *, test_ingestion=True):
     public = dict(publicWords=words)
     share(work, public, "opening", opening)
     share(work, public, "order", order)
-    merge(work)
+    merge(work, test_ingestion=test_ingestion)
     network(work)
     three(work, lambda i: ["generate-witness", "--input", f"in{i}", "--out", f"w{i}",
                            "--circuit", "close.circom", "-O2"])
@@ -204,11 +205,10 @@ def collaborate(work, words, opening, order):
         require("OK!" in result)
 
 
-def cairo(work, trials, *, grant=False):
+def generate_verifier(work, *, grant=False):
     execute(work, "garaga", "gen", "--system", "groth16", "--vk", "vk.json",
             "--project-name", "local_entry")
     verifier = work / "local_entry"
-    tests = verifier / "tests"
     manifest = verifier / "Scarb.toml"
     tag = 'tag = "v2.0.0"'
     release = 'rev = "e63fd40d9c462e4e0554502ddddf250d1b2aa457"'
@@ -218,6 +218,21 @@ def cairo(work, trials, *, grant=False):
     with manifest.open("a") as file:
         file.write('\n[tool.scarb]\nallow-prebuilt-plugins = ["snforge_std"]\n')
     install_custody_test(verifier, grant=grant)
+    return verifier
+
+
+def write_calldata(directory, tests, i, index, prefix):
+    execute(directory, "garaga", "calldata", "--system", "groth16", "--vk", "vk.json",
+            "--proof", f"proof{index}.json", "--public-inputs", f"public{index}.json",
+            "--format", "snforge", "--output-path", tests)
+    raw = tests / "proof_calldata.txt"
+    header = "".join(f"{value:#x}\n" for value in prefix)
+    (tests / f"proof{i}.txt").write_text(header + raw.read_text())
+
+
+def cairo(work, trials, *, grant=False):
+    verifier = generate_verifier(work, grant=grant)
+    tests = verifier / "tests"
     if grant:
         require(len(trials) == 5)
         for name, index in (("award", 2), ("entry", 3)):
@@ -236,12 +251,7 @@ def cairo(work, trials, *, grant=False):
             require(not prefix and len(expected) == 53 and all(0 <= word < 2**128 for word in expected))
         (tests / f"expected{i}.txt").write_text("".join(f"{v:#x}\n" for v in expected))
         index = i if grant and i < 2 else 0
-        execute(directory, "garaga", "calldata", "--system", "groth16", "--vk", "vk.json",
-                "--proof", f"proof{index}.json", "--public-inputs", f"public{index}.json",
-                "--format", "snforge", "--output-path", tests)
-        raw = tests / "proof_calldata.txt"
-        header = "".join(f"{value:#x}\n" for value in prefix)
-        (tests / f"proof{i}.txt").write_text(header + raw.read_text())
+        write_calldata(directory, tests, i, index, prefix)
     # Report only compiler and case diagnostics from the public harness.
     # One cumulative test includes deployments and many accepted and rejected
     # transactions. This test-only allowance does not modify the contracts.

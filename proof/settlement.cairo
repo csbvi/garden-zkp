@@ -30,14 +30,9 @@ fn attest(v: IVaultDispatcher, result: Outcome) {
     stop_cheat_caller_address(v.contract_address);
 }
 
-#[feature("safe_dispatcher")]
-pub fn seal_entry(
-    verifier: ContractAddress,
-    adapter_hash: ClassHash,
-    s: Span<felt252>,
-    proof: Span<felt252>,
-    other: Span<felt252>,
-) -> (ContractAddress, ContractAddress) {
+pub fn prepare_entry(
+    verifier: ContractAddress, adapter_hash: ClassHash, s: Span<felt252>,
+) -> (ContractAddress, ContractAddress, ContractAddress, felt252, Outcome) {
     assert(s.len() == 53, 'bad entry width');
     let token_class = declare("TestAsset").unwrap().contract_class();
     let (asset, _) = token_class.deploy_at(@array![101], address(2)).unwrap();
@@ -55,10 +50,6 @@ pub fn seal_entry(
         )
         .unwrap();
     let v = IVaultDispatcher { contract_address };
-    let safe = IVaultSafeDispatcher { contract_address };
-    let view = IGardenReadV1Dispatcher { contract_address };
-    let reader = IReaderDispatcher { contract_address: consumer };
-    let early = IReaderSafeDispatcher { contract_address: consumer };
     let token = IERC20Dispatcher { contract_address: asset };
 
     // Start at the reader's synthetic anchor. Only predecessor history and
@@ -93,6 +84,24 @@ pub fn seal_entry(
     let statement = v.close_statement(result, false);
     assert(statement == s, 'vault and signer disagree');
     attest(v, result);
+    (contract_address, asset, consumer, receipt, result)
+}
+
+#[feature("safe_dispatcher")]
+pub fn seal_entry(
+    verifier: ContractAddress,
+    adapter_hash: ClassHash,
+    s: Span<felt252>,
+    proof: Span<felt252>,
+    other: Span<felt252>,
+) -> (ContractAddress, ContractAddress) {
+    let (contract_address, asset, consumer, receipt, result) = prepare_entry(verifier, adapter_hash, s);
+    let v = IVaultDispatcher { contract_address };
+    let safe = IVaultSafeDispatcher { contract_address };
+    let view = IGardenReadV1Dispatcher { contract_address };
+    let reader = IReaderDispatcher { contract_address: consumer };
+    let early = IReaderSafeDispatcher { contract_address: consumer };
+    let token = IERC20Dispatcher { contract_address: asset };
     // A valid proof under the very same key, for a different signed order.
     assert(safe.seal(result, other).is_err(), 'swapped proof');
     let mut changed = result;

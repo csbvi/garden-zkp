@@ -23,24 +23,30 @@ pub mod EntryVerifier {
     #[abi(embed_v0)]
     impl Verify of IVerifier<ContractState> {
         fn verify(self: @ContractState, statement: Span<felt252>, proof: Span<felt252>) -> felt252 {
-            assert(statement.len() == 53 && *statement.at(11) == 1, 'entry only');
-            assert(
-                *statement.at(34) == 0
-                    && *statement.at(35) == 0
-                    && *statement.at(33) == 0
-                    && *statement.at(48) == 0,
-                'unsupported obligations',
-            );
-            let verifier = IGroth16VerifierBN254LibraryDispatcher {
-                class_hash: self.verifier.read(),
-            };
-            let actual = verifier.verify_groth16_proof_bn254(proof).unwrap();
-            assert(actual.len() == 53, 'entry width');
-            for i in 0_u32..53_u32 {
-                let limb: u128 = (*statement.at(i)).try_into().unwrap();
-                assert(*actual.at(i) == limb.into(), 'entry mismatch');
-            }
-            poseidon_hash_span(statement)
+            check_entry(self.verifier.read(), statement, proof)
         }
+    }
+
+    pub fn check_entry(
+        class_hash: ClassHash, statement: Span<felt252>, proof: Span<felt252>,
+    ) -> felt252 {
+        assert(statement.len() == 53 && *statement.at(11) == 1, 'entry only');
+        assert(
+            *statement.at(34) == 0
+                && *statement.at(35) == 0
+                && *statement.at(33) == 0
+                && *statement.at(48) == 0,
+            'unsupported obligations',
+        );
+        let verifier = IGroth16VerifierBN254LibraryDispatcher {
+            class_hash,
+        };
+        let actual = verifier.verify_groth16_proof_bn254(proof).unwrap();
+        assert(actual.len() == 53, 'entry width');
+        for i in 0_u32..53_u32 {
+            let limb: u128 = (*statement.at(i)).try_into().unwrap();
+            assert(*actual.at(i) == limb.into(), 'entry mismatch');
+        }
+        poseidon_hash_span(statement)
     }
 }
