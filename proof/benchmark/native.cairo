@@ -69,8 +69,13 @@ pub mod FactVerifier {
 
     #[constructor]
     fn constructor(
-        ref self: ContractState, vault: ContractAddress, source: ContractAddress,
-        source_class: ClassHash, sender: ContractAddress, verifier: ClassHash, reference: u64,
+        ref self: ContractState,
+        vault: ContractAddress,
+        source: ContractAddress,
+        source_class: ClassHash,
+        sender: ContractAddress,
+        verifier: ClassHash,
+        reference: u64,
         config: felt252,
     ) {
         self.vault.write(vault);
@@ -119,7 +124,8 @@ pub mod FactVerifier {
                 array![
                     source.into(), DESTINATION, 4, 'ENTRY_V1', self.sender.read().into(),
                     self.verifier.read().into(), digest,
-                ].span(),
+                ]
+                    .span(),
             );
             assert(*f.at(7) == 1 && *f.at(8) == hash, 'message');
             digest

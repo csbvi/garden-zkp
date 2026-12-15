@@ -46,19 +46,21 @@ def rejected(program, counts):
 
 
 def counters(output):
-    pairs = re.findall(r"([a-zA-Z0-9_]+):\s*(\d+)", output)
-    counts = {k.lower().removesuffix("_builtin").replace("_", ""): int(v) for k, v in pairs}
-    return {name: counts.get(name.replace("_", ""), 0)
-            for name in ("ecdsa", "range_check96", "add_mod", "mul_mod")}
+    pairs = re.findall(r"Builtin\(([a-z0-9_]+)\):\s*([0-9]+)", output)
+    if not pairs or len(dict(pairs)) != len(pairs):
+        raise ValueError("expected one Foundry 0.65 VM builtin report")
+    return {name: int(count) for name, count in pairs}
+
+
+def self_test(exe):
+    if rejected(exe, {}):
+        sys.exit("empty control rejected")
+    for name in ("range_check96", "add_mod", "mul_mod"):
+        if rejected(exe, counters(f"builtins: (Builtin({name}): 1)")) != {name: "1"}:
+            sys.exit("unexpected guard result")
+        print(f"unsupported: {name}=1")
 
 
 if __name__ == "__main__":
-    # Minimal reproducer. The full run below supplies the real verifier's counts.
     with TemporaryDirectory() as tmp:
-        exe = build(Path(tmp))
-        if rejected(exe, {}):
-            sys.exit("empty control rejected")
-        for name in ("range_check96", "add_mod", "mul_mod"):
-            if rejected(exe, {name: 1}) != {name: "1"}:
-                sys.exit("unexpected guard result")
-            print(f"unsupported: {name}=1")
+        self_test(build(Path(tmp)))

@@ -38,9 +38,7 @@ pub mod EntryVerifier {
                 && *statement.at(48) == 0,
             'unsupported obligations',
         );
-        let verifier = IGroth16VerifierBN254LibraryDispatcher {
-            class_hash,
-        };
+        let verifier = IGroth16VerifierBN254LibraryDispatcher { class_hash };
         let actual = verifier.verify_groth16_proof_bn254(proof).unwrap();
         assert(actual.len() == 53, 'entry width');
         for i in 0_u32..53_u32 {

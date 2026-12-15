@@ -86,7 +86,7 @@ def gas(output, selector):
     return int(row[2])
 
 
-def benchmark(inner, public, gate):
+def prepare(inner, public):
     times = {}
     modules = Path(shutil.which("circom2")).parent.parent
     with stage("compile", times):
@@ -122,7 +122,7 @@ def benchmark(inner, public, gate):
             shutil.copyfile(worker / name, public / name)
         return words
 
-    # Only public artifacts survive into the Foundry/prover phases.
+    # Preserve exactly one measured input and a distinct substitution control.
     with stage("inner", times):
         first = prove(1)
     with stage("calldata", times):
@@ -141,6 +141,13 @@ def benchmark(inner, public, gate):
     felts = len((tests / "proof0.txt").read_text().splitlines())
     require(0 < felts <= 4096)
     print(f"garaga_felts={felts} seal_felts={felts+13} virtual_publish_felts={felts+55}")
+    return package, times, felts
+
+
+def benchmark(public, gate):
+    with TemporaryDirectory() as private:
+        package, times, felts = prepare(Path(private), public)
+    # Private files are already gone before executing any Cairo or prover checks.
     for name in ("begin.txt", "end.txt"):
         os.mkfifo(package / name, 0o600)
     for trial in ("cold", "warm1", "warm2"):
@@ -154,12 +161,19 @@ def benchmark(inner, public, gate):
     # This test has one library dispatch, no deployment, and no rejected calls.
     library = forge(package, "single_library_call", "--tracked-resource", "cairo-steps")
     publish = forge(package, "single_virtual_publish", "--tracked-resource", "cairo-steps")
+    publish_gas = gas(forge(package, "single_virtual_publish", "--gas-report"), "publish")
+    print(f"publish_l2={publish_gas}")
     for label, trace in (("library", library), ("publish", publish)):
         blocked = guard.rejected(gate, guard.counters(trace))
         print(label, "unsupported builtins", json.dumps(blocked), flush=True)
-        if not blocked:
+        if set(blocked) != {"range_check96", "add_mod", "mul_mod"}:
             raise RuntimeError("missing builtin evidence or guard changed; re-evaluate upstream")
-    for test in ("verified_entry_reaches_custody", "virtual_rejections", "mock_fact_consumption"):
+    require(guard.rejected(gate, guard.counters(library)) ==
+            guard.rejected(gate, guard.counters(publish)))
+    parser = gas(forge(package, "single_mock_seal", "--gas-report"), "seal")
+    # Outcome (12), marker span (2) and the nine v2 proof facts.
+    print(f"simulated_seal_l2={parser} hypothetical_partial_l2={parser+75_000_000+23*5120}")
+    for test in ("verified_entry_reaches_custody", "virtual_rejections", "mock_fact_rejections"):
         forge(package, test)
     require((run.HERE / "Scarb.lock").read_bytes() == (package / "Scarb.lock").read_bytes())
 
@@ -172,8 +186,8 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, cancel)
     os.umask(0o077)
     print(platform.machine(), "CPUs", os.cpu_count(), platform.python_version(), flush=True)
-    with TemporaryDirectory() as prep, TemporaryDirectory() as private, TemporaryDirectory() as out:
+    with TemporaryDirectory() as prep, TemporaryDirectory() as out:
         gate = guard.build(Path(prep))
-        require(not guard.rejected(gate, {}))
-        benchmark(Path(private), Path(out), gate)
+        guard.self_test(gate)
+        benchmark(Path(out), gate)
         print("largest_child_peak_rss_KiB", resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)

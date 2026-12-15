@@ -3,7 +3,8 @@ use local_entry::groth16_verifier::{
     IGroth16VerifierBN254DispatcherTrait, IGroth16VerifierBN254LibraryDispatcher,
 };
 use local_entry::protocol::{
-    DAY, IGardenReadV1Dispatcher, IGardenReadV1DispatcherTrait, IVaultDispatcher, IVaultDispatcherTrait,
+    DAY, IGardenReadV1Dispatcher, IGardenReadV1DispatcherTrait, IVaultDispatcher,
+    IVaultDispatcherTrait,
 };
 use snforge_std::fs::{FileTrait, read_txt};
 use snforge_std::{
@@ -24,7 +25,8 @@ fn single_library_call() {
     let class_hash = *declare("Groth16VerifierBN254").unwrap().contract_class().class_hash;
     let (s, proof) = inputs();
     let actual = IGroth16VerifierBN254LibraryDispatcher { class_hash }
-        .verify_groth16_proof_bn254(proof).unwrap();
+        .verify_groth16_proof_bn254(proof)
+        .unwrap();
     assert(actual.len() == 53, 'wrong width');
     for i in 0_u32..53_u32 {
         let limb: u128 = (*s.at(i)).try_into().unwrap();
@@ -41,8 +43,9 @@ fn single_direct_seal() {
     let adapter = declare("EntryVerifier").unwrap().contract_class();
     let (verifier, _) = adapter.deploy(@array![(*logic.class_hash).into()]).unwrap();
     let (s, proof) = inputs();
-    let (contract_address, _, _, receipt, result) =
-        super::settlement::prepare_entry(verifier, *adapter.class_hash, s);
+    let (contract_address, _, _, receipt, result) = super::settlement::prepare_entry(
+        verifier, *adapter.class_hash, s,
+    );
     let v = IVaultDispatcher { contract_address };
     let view = IGardenReadV1Dispatcher { contract_address };
     let _before = read_txt(@FileTrait::new("begin.txt"));

@@ -95,7 +95,9 @@ pub fn seal_entry(
     proof: Span<felt252>,
     other: Span<felt252>,
 ) -> (ContractAddress, ContractAddress) {
-    let (contract_address, asset, consumer, receipt, result) = prepare_entry(verifier, adapter_hash, s);
+    let (contract_address, asset, consumer, receipt, result) = prepare_entry(
+        verifier, adapter_hash, s,
+    );
     let v = IVaultDispatcher { contract_address };
     let safe = IVaultSafeDispatcher { contract_address };
     let view = IGardenReadV1Dispatcher { contract_address };

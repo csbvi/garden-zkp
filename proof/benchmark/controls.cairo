@@ -55,7 +55,9 @@ fn single_virtual_publish() {
     assert(sent.len() == 1, 'message count');
     let (from, m) = sent.pop_front().unwrap();
     assert(from == source && m.to_address == DESTINATION.try_into().unwrap(), 'route');
-    assert(m.payload.span() == message(source, logic, poseidon_hash_span(s)).slice(3, 4), 'payload');
+    assert(
+        m.payload.span() == message(source, logic, poseidon_hash_span(s)).slice(3, 4), 'payload',
+    );
 }
 
 #[test]
@@ -78,9 +80,7 @@ fn facts(hash: felt252) -> Span<felt252> {
 }
 
 #[feature("safe_dispatcher")]
-fn reject(
-    adapter: ContractAddress, f: Span<felt252>, result: Outcome, receipt: felt252,
-) {
+fn reject(adapter: ContractAddress, f: Span<felt252>, result: Outcome, receipt: felt252) {
     let contract_address = address(1);
     let v = IVaultDispatcher { contract_address };
     let view = IGardenReadV1Dispatcher { contract_address };
@@ -96,14 +96,26 @@ fn reject(
 
 #[test]
 #[feature("safe_dispatcher")]
-fn mock_fact_consumption() {
+fn single_mock_seal() {
+    mock_fact_consumption(false);
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn mock_fact_rejections() {
+    mock_fact_consumption(true);
+}
+
+#[feature("safe_dispatcher")]
+fn mock_fact_consumption(controls: bool) {
     let (source, class, logic) = prepare_source();
     let (s, _) = super::direct::inputs();
     let adapter = declare("FactVerifier").unwrap().contract_class();
     let config = array![1, source.into(), class.into(), 555, logic.into(), 100, 456];
     let (verifier, _) = adapter.deploy(@config).unwrap();
-    let (contract_address, _, reader, receipt, result) =
-        super::settlement::prepare_entry(verifier, *adapter.class_hash, s);
+    let (contract_address, _, reader, receipt, result) = super::settlement::prepare_entry(
+        verifier, *adapter.class_hash, s,
+    );
     let view = IGardenReadV1Dispatcher { contract_address };
     let v = IVaultDispatcher { contract_address };
     let digest = poseidon_hash_span(s);
@@ -112,39 +124,50 @@ fn mock_fact_consumption() {
     let valid = facts(hash);
     start_cheat_block_number_global(120);
     start_cheat_block_hash(verifier, 100, 123);
-    reject(verifier, array![].span(), result, receipt);
-    for i in 0_u32..9_u32 {
-        reject(verifier, replace(valid, i), result, receipt);
-    }
-    // Recompute the message hash after changing each of source, destination, length,
-    // tag, sender, generated verifier (including VK) and statement digest.
-    for i in 0_u32..7_u32 {
-        reject(verifier, facts(poseidon_hash_span(replace(preimage, i))), result, receipt);
-    }
-    let mut extra = array![];
-    extra.append_span(replace(valid, 7));
-    extra.append(hash);
-    reject(verifier, extra.span(), result, receipt);
-    start_cheat_proof_facts(verifier, valid);
-    let outside = IVerifierSafeDispatcher { contract_address: verifier };
     let marker = array!['FACT_V1'].span();
-    assert(outside.verify(s, marker).is_err(), 'outside caller');
-    start_cheat_chain_id_global('WRONG_CHAIN');
-    reject(verifier, valid, result, receipt);
-    start_cheat_chain_id_global('SN_SEPOLIA');
-    let prior = map_entry_address(selector!("history"), array![2].span());
-    store(contract_address, prior, array![72, 17, 18].span());
-    reject(verifier, valid, result, receipt);
-    store(contract_address, prior, array![72, *s.at(15), *s.at(16)].span());
-    start_cheat_block_timestamp_global(2 * DAY + SEAL);
-    reject(verifier, valid, result, receipt);
-    start_cheat_block_timestamp_global(2 * DAY + 80000);
+    if controls {
+        reject(verifier, array![].span(), result, receipt);
+        for i in 0_u32..9_u32 {
+            reject(verifier, replace(valid, i), result, receipt);
+        }
+        // Recompute the message hash after changing each of source, destination, length,
+        // tag, sender, generated verifier (including VK) and statement digest.
+        for i in 0_u32..7_u32 {
+            reject(verifier, facts(poseidon_hash_span(replace(preimage, i))), result, receipt);
+        }
+        let mut extra = array![];
+        extra.append_span(replace(valid, 7));
+        extra.append(hash);
+        reject(verifier, extra.span(), result, receipt);
+        start_cheat_proof_facts(verifier, valid);
+        let outside = IVerifierSafeDispatcher { contract_address: verifier };
+        assert(outside.verify(s, marker).is_err(), 'outside caller');
+        start_cheat_chain_id_global('WRONG_CHAIN');
+        reject(verifier, valid, result, receipt);
+        start_cheat_chain_id_global('SN_SEPOLIA');
+        let prior = map_entry_address(selector!("history"), array![2].span());
+        store(contract_address, prior, array![72, 17, 18].span());
+        reject(verifier, valid, result, receipt);
+        store(contract_address, prior, array![72, *s.at(15), *s.at(16)].span());
+        start_cheat_block_timestamp_global(2 * DAY + SEAL);
+        reject(verifier, valid, result, receipt);
+        start_cheat_block_timestamp_global(2 * DAY + 80000);
+        // Fail *after* the adapter has returned a matching digest.
+        let quorum = map_entry_address(selector!("availability"), array![digest].span());
+        store(contract_address, quorum, array![1].span());
+        reject(verifier, valid, result, receipt);
+        store(contract_address, quorum, array![3].span());
+    }
     start_cheat_proof_facts(verifier, valid);
     v.seal(result, marker);
     let expected = poseidon_hash_span(array!['CHECKPOINT', 72, digest].span());
     assert(view.checkpoint(3).digest == expected && view.receipt_status(receipt) == 2, 'seal');
-    assert(IVaultSafeDispatcher { contract_address }.seal(result, marker).is_err(), 'replay');
-    assert(view.status().latest_sequence == 3 && view.checkpoint(3).digest == expected, 'replayed');
+    if controls {
+        let safe = IVaultSafeDispatcher { contract_address };
+        assert(safe.seal(result, marker).is_err(), 'replay');
+        assert(view.status().latest_sequence == 3, 'replayed');
+        assert(view.checkpoint(3).digest == expected, 'replaced');
+    }
     assert(v.custody().ledger == 355000 && v.custody().deposits == 0, 'custody');
     start_cheat_block_timestamp_global(3 * DAY);
     assert(IReaderDispatcher { contract_address: reader }.consume(3) == expected, 'reader');
