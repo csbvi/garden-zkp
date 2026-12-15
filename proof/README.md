@@ -2,6 +2,8 @@
 
 This is an isolated feasibility test for one ordinary entry per close, repeated with two different signed records. It runs a real REP3 witness computation, a collaborative BN254 Groth16 prover and two verifiers. It uses the [recovery fixture](../recovery/fixture.py) so the same entry carries a signed receipt and a retrievable, encrypted bulletin. The output is an experimental result. **Never use these keys or this relation to authorize vault payments.**
 
+See the [SNIP-36 benchmark](benchmark/README.md) for the single-entry cost, the upstream builtin rejection and the limits of simulated proof facts.
+
 ## Reproduce
 
 Run from the repository root in a disposable Linux x86-64 environment. The [CI installer](../scripts/ci-tools.sh) pins native release archives by SHA-256. For a local install use equivalent binaries on PATH. Keep this generated Cairo project separate from the asset build and leave `SCARB_TARGET_DIR` unset.

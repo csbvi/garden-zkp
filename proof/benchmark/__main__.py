@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import re
 import resource
 import shutil
 import signal
@@ -163,17 +162,19 @@ def benchmark(public, gate):
     publish = forge(package, "single_virtual_publish", "--tracked-resource", "cairo-steps")
     publish_gas = gas(forge(package, "single_virtual_publish", "--gas-report"), "publish")
     print(f"publish_l2={publish_gas}")
+    restrictions = []
     for label, trace in (("library", library), ("publish", publish)):
         blocked = guard.rejected(gate, guard.counters(trace))
         print(label, "unsupported builtins", json.dumps(blocked), flush=True)
         if set(blocked) != {"range_check96", "add_mod", "mul_mod"}:
             raise RuntimeError("missing builtin evidence or guard changed; re-evaluate upstream")
-    require(guard.rejected(gate, guard.counters(library)) ==
-            guard.rejected(gate, guard.counters(publish)))
+        restrictions.append(blocked)
+    require(restrictions[0] == restrictions[1])
     parser = gas(forge(package, "single_mock_seal", "--gas-report"), "seal")
     # Outcome (12), marker span (2) and the nine v2 proof facts.
     print(f"simulated_seal_l2={parser} hypothetical_partial_l2={parser+75_000_000+23*5120}")
-    for test in ("verified_entry_reaches_custody", "virtual_rejections", "mock_fact_rejections"):
+    for test in ("check_joint_close", "verified_entry_reaches_custody",
+                 "virtual_rejections", "mock_fact_rejections"):
         forge(package, test)
     require((run.HERE / "Scarb.lock").read_bytes() == (package / "Scarb.lock").read_bytes())
 
