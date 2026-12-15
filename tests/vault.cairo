@@ -1,5 +1,7 @@
 use core::poseidon::poseidon_hash_span;
-use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
+use openzeppelin_interfaces::erc20::{
+    IERC20Dispatcher, IERC20DispatcherTrait, IERC20SafeDispatcher, IERC20SafeDispatcherTrait,
+};
 use sepolia_asset::protocol::{
     DAY, IGardenReadV1Dispatcher, IGardenReadV1DispatcherTrait, IReaderDispatcher,
     IReaderDispatcherTrait, IReaderSafeDispatcher, IReaderSafeDispatcherTrait, IVaultDispatcher,
@@ -118,6 +120,108 @@ fn custody_and_refund() {
     assert_eq!(t.token.balance_of(address(101)), 999999990);
     assert_eq!(t.token.balance_of(t.vault.contract_address), 10);
 }
+// A relay can pay for execution. It cannot redirect a refund. Caller changes model
+// authenticated calls at the contract boundary, without assuming any account implementation.
+#[test]
+#[feature("safe_dispatcher")]
+fn independent_payer_recovers_exactly_once_after_freeze() {
+    let t = setup();
+    let payer_id = 0xd416d20d04228e74144b9a57564fd27003f373d9715a96c12c88e2dec8d317;
+    let payer = address(payer_id);
+    let vault = t.vault.contract_address;
+    let token = t.token.contract_address;
+    let amount: u64 = 12345678;
+    let units: u256 = amount.into();
+    let id = 0x616;
+    let target = 0x771;
+
+    start_cheat_caller_address(token, address(101));
+    assert!(t.token.approve(vault, 0));
+    assert!(t.token.transfer(payer, units));
+    start_cheat_caller_address(token, payer);
+    assert!(t.token.approve(vault, units));
+    stop_cheat_caller_address(token);
+
+    as_user(t, payer_id);
+    assert_eq!(t.token.allowance(payer, vault), units);
+    let key = t.vault.deposit(id, amount, target);
+    let recovered = poseidon_hash_span(
+        array!['RECEIPT', vault.into(), token.into(), payer_id, 1, id].span(),
+    );
+    assert_eq!(key, recovered);
+    assert_eq!(t.read.receipt_status(recovered), 1);
+    assert_eq!(t.token.allowance(payer, vault), 0);
+    assert_eq!(t.token.balance_of(payer), 0);
+    assert_eq!(t.token.balance_of(vault), units);
+    assert_eq!(t.vault.deposit(id, amount, target), recovered);
+    assert!(t.safe.deposit(id, amount + 1, target).is_err());
+    assert!(t.safe.deposit(id, amount, target + 1).is_err());
+    assert_eq!(t.vault.custody().deposits, amount);
+
+    // The submitting party needs only the key. No proof or application response is used.
+    as_user(t, 501);
+    assert!(t.safe.refund_uncredited(recovered).is_err());
+    now(3 * DAY - 1);
+    assert!(t.safe.freeze().is_err());
+    now(3 * DAY);
+    t.vault.freeze();
+    assert!(t.safe.refund_uncredited(recovered + 1).is_err());
+    t.vault.refund_uncredited(recovered);
+    assert_eq!(t.read.receipt_status(recovered), 3);
+    assert_eq!(t.vault.custody().deposits, 0);
+    assert_eq!(t.token.balance_of(vault), 0);
+    assert_eq!(t.token.balance_of(payer), units);
+    assert_eq!(t.token.balance_of(address(501)), 0);
+    assert_eq!(t.token.balance_of(address(target)), 0);
+    assert!(t.safe.refund_uncredited(recovered).is_err());
+    assert_eq!(t.token.allowance(payer, vault), 0);
+
+    // Only the payer can initiate the next transfer without a delegated allowance.
+    let checked = IERC20SafeDispatcher { contract_address: token };
+    start_cheat_caller_address(token, address(501));
+    assert!(checked.transfer_from(payer, address(501), units).is_err());
+    start_cheat_caller_address(token, payer);
+    assert!(t.token.transfer(address(1), units));
+    stop_cheat_caller_address(token);
+    assert_eq!(t.token.balance_of(payer), 0);
+    assert_eq!(t.token.balance_of(address(1)), units);
+    assert_eq!(t.token.balance_of(address(101)) + units, t.token.total_supply());
+    let v: felt252 = vault.into();
+    let a: felt252 = token.into();
+    println!("refund fixture {} {} {} {} {}", v, a, payer_id, recovered, amount);
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn forwarded_deposit_refunds_only_the_immediate_caller() {
+    let t = setup();
+    let forwarder = address(702);
+    let token = t.token.contract_address;
+    let vault = t.vault.contract_address;
+    start_cheat_caller_address(token, address(101));
+    assert!(t.token.transfer(forwarder, 17));
+    start_cheat_caller_address(token, forwarder);
+    assert!(t.token.approve(vault, 17));
+    stop_cheat_caller_address(token);
+    as_user(t, 702);
+    let forwarded = t.vault.deposit(9, 17, 101);
+    as_user(t, 101);
+    let direct = t.vault.deposit(9, 17, 101);
+    assert!(direct != forwarded);
+    now(3 * DAY);
+    as_user(t, 503);
+    t.vault.freeze();
+    t.vault.refund_uncredited(forwarded);
+    assert_eq!(t.token.balance_of(forwarder), 17);
+    assert_eq!(t.token.balance_of(address(101)), 999999966);
+    assert_eq!(t.read.receipt_status(direct), 1);
+    t.vault.refund_uncredited(direct);
+    assert_eq!(t.token.balance_of(address(101)), 999999983);
+    assert_eq!(t.token.balance_of(address(503)), 0);
+    assert_eq!(t.token.balance_of(vault), 0);
+    assert_eq!(t.vault.custody().deposits, 0);
+}
+
 #[test]
 #[feature("safe_dispatcher")]
 fn seal_consumed_only_after_activation() {
@@ -149,8 +253,12 @@ fn seal_consumed_only_after_activation() {
     assert_eq!(t.reader.consume(1), t.read.checkpoint(1).digest);
     assert!(observer.consume(1).is_err());
     now(4 * DAY);
+    as_user(t, 501);
     t.vault.freeze();
+    assert_eq!(t.read.receipt_status(key), 2);
     assert!(t.safe.refund_uncredited(key).is_err());
+    assert_eq!(t.token.balance_of(t.vault.contract_address), 355000);
+    assert_eq!(t.vault.custody().ledger, 355000);
 }
 #[test]
 #[feature("safe_dispatcher")]
