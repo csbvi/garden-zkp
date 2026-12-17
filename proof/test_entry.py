@@ -3,14 +3,77 @@
 import unittest
 from copy import copy, deepcopy
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 from integration.receipts import fold, root
 from integration.reader import inspect, member
 from integration.records import DAY, digest
-from proof.roots import EntryBinding, ROOTS, SCALAR_MODULUS, public_words, split
+from proof.roots import EntryBinding, OpeningPin, ROOTS, SCALAR_MODULUS, public_words, split
 from recovery.fixture import rehearse
 from scripts.envelope import limbs
+
+
+class DirectVerification(unittest.TestCase):
+    def test_only_completed_public_artifacts_leave_proving(self):
+        from proof.run import export_proof, stage_proof
+
+        with TemporaryDirectory() as path:
+            work = Path(path)
+            public = {"vk.json": b"key", "public0.json": b"[1]", "proof0.json": b"proof"}
+            for name, data in public.items():
+                (work / name).write_bytes(data)
+            for name in ("close.zkey", "w0", "in0", "private.json", "party0.toml"):
+                (work / name).write_bytes(b"private")
+            key = sha256(public["vk.json"]).hexdigest()
+            self.assertEqual(export_proof(work, key), public)
+            staged = work / "staged"
+            stage_proof(staged, dict(public, context=123, private=b"hidden"))
+            self.assertEqual({f.name: f.read_bytes() for f in staged.iterdir()}, public)
+            (work / "vk.json").write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                export_proof(work, key)
+
+    def test_direct_and_benchmark_reject_changed_entry_circuit(self):
+        from proof.run import compile_entry
+        with TemporaryDirectory() as path, patch("proof.run.execute") as command:
+            work = Path(path)
+            (work / "close.r1cs").write_bytes(b"changed")
+            with patch("proof.run.shutil.copyfile"), self.assertRaises(ValueError):
+                compile_entry(work, work)
+            command.assert_called_once()
+
+    def test_private_files_gone_before_direct_verification(self):
+        from proof.run import verify_entry
+        private = []
+        proofs = []
+
+        def setup(work):
+            private.append(work)
+            (work / "w0").write_bytes(b"witness")
+            return "key"
+
+        def verify(trials, checkpoint):
+            self.assertEqual(trials, samples)
+            self.assertFalse(private[0].exists())
+            self.assertEqual(proofs, [])
+            raise RuntimeError("rejected by Cairo")
+
+        samples = [({"proof0.json": b"proof"}, [i] * 53, []) for i in (0, 1)]
+        with (
+            patch("builtins.print"),
+            patch("proof.run.shutil.which", return_value="/bin/circom2"),
+            patch("proof.run.compile_entry", return_value="fixture"),
+            patch("proof.run.setup", setup),
+            patch("proof.run.rehearse"), patch("proof.run.OpeningPin"),
+            patch("proof.run.prove_entry", side_effect=samples),
+            patch("proof.run.cairo", verify),
+            self.assertRaisesRegex(RuntimeError, "rejected by Cairo"),
+        ):
+            verify_entry(SimpleNamespace(index=1), pin=unittest.mock.Mock(), public_trials=proofs)
+        self.assertEqual(proofs, [])
 
 
 class Entry(unittest.TestCase):
@@ -19,13 +82,12 @@ class Entry(unittest.TestCase):
 
     def test_real_constraint_and_cross_verification_path(self):
         self.assertTrue((Path(__file__).parent / 'close.circom').is_file())
-        from proof.run import verify_entry
         from scripts.rehearsal import run
-        run(verify_entry)
+        run()
 
     def test_reject_mutated_reference_witnesses(self):
         from proof.negative import hostile_witnesses
-        self.assertEqual(hostile_witnesses(), 10)
+        self.assertEqual(hostile_witnesses(), 22)
 
     def test_reject_signed_intent_for_different_action_or_holder(self):
         from proof.run import sources
@@ -42,6 +104,71 @@ class Entry(unittest.TestCase):
                 fixture = rehearse(bind=EntryBinding)
             with self.subTest(change=change), self.assertRaises(ValueError):
                 sources(fixture)
+
+    def test_member_consent_is_bound_to_the_exact_close(self):
+        from proof.authorization import verify
+        from proof.run import sources
+        f = self.fixture
+        words, opening, order = sources(f)
+        self.assertNotIn("signature", opening)
+        self.assertNotIn("recoveryKeys", order)
+        for i in (4, 12, 15, 24, 38, 41, 49, 52):
+            altered = words[:]
+            altered[i] ^= 1
+            with self.subTest(limb=i), self.assertRaises(ValueError):
+                verify(f.binding, f.consent, altered, f.index, order["net"], order["charge"])
+        for bad in ((0, 1, 0), (*f.consent[:2], SCALAR_MODULUS), (*f.consent[:2], f.consent[2] ^ 1)):
+            with self.assertRaises(ValueError):
+                verify(f.binding, bad, words, f.index, order["net"], order["charge"])
+        f.consent = rehearse(bind=EntryBinding).consent
+        with self.assertRaises(ValueError):
+            sources(f)
+
+    def test_encrypted_opening_survives_loss_and_rejects_strangers(self):
+        from proof.authorization import retrieve
+        from proof.run import sources
+        f = self.fixture
+        root = int(f.public["statement"]["recovery_root"])
+        row = retrieve(root, f.replicas)
+        del f.replicas[0].copies[("entry", root)]
+        bad = replace(row, ciphertext=(*row.ciphertext[:-1], row.ciphertext[-1] ^ 1))
+        f.replicas[1].copies[("entry", root)] = bad
+        self.assertEqual(retrieve(root, f.replicas), row)
+        for who, amounts in enumerate(((153000, 9000), (102000, 6000), (85000, 0)), 1):
+            self.assertEqual(row.restore(root, who, f.binding.key(who)), amounts)
+            with self.assertRaises(ValueError):
+                row.restore(root, who, f.binding.key(who % 3 + 1))
+        with self.assertRaises(ValueError):
+            bad.restore(bad.root(), 3, f.binding.key(3))
+        with self.assertRaises(ValueError):
+            replace(row, nonce=2**126).root()
+        del f.replicas[2].copies[("entry", root)]
+        with self.assertRaises(ValueError):
+            sources(f)
+
+    def test_independent_checkpoint_rejects_another_valid_opening(self):
+        from proof.run import verify_entry
+        pin = OpeningPin()
+        f = rehearse(bind=pin.enroll)
+        pin.check(f)
+        signed = f.binding.certificate
+        for certificate in (signed[:1], signed[::-1], (signed[0], signed[0])):
+            wrong = copy(f)
+            wrong.binding = replace(f.binding, certificate=certificate)
+            with self.assertRaises(ValueError):
+                pin.check(wrong)
+        with self.assertRaises(ValueError):
+            OpeningPin().check(f)
+        with self.assertRaises(ValueError):
+            pin.enroll(f.binding.holders, signer=f.binding.signer)
+        with patch("proof.run.setup") as setup, self.assertRaises(ValueError):
+            verify_entry(self.fixture, pin)
+        setup.assert_not_called()
+        for field in ("root", "digest", "ledger", "sequence", "deposit_end"):
+            bad = copy(f)
+            bad.anchor = dict(f.anchor, **{field: f.anchor[field] ^ 1})
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                pin.check(bad)
 
     def test_reject_swapped_views(self):
         from proof.run import sources
