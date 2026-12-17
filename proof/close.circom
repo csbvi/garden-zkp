@@ -6,7 +6,8 @@ include "eddsaposeidon.circom";
 
 // Fixed three-word ZK-Kit Poseidon ciphertext plus its authentication word.
 // PoseidonEx exposes the full width-four permutation from circomlib.
-template RecoveryNote(who) {
+template RecoveryNote() {
+    signal input who;
     signal input key[2];
     signal input cipher[4];
     signal input nonce;
@@ -258,7 +259,9 @@ template Close() {
     archive.inputs[3] <== nonce;
     component note[3];
     for (var i=0; i<3; i++) {
-        note[i] = RecoveryNote(i+1);
+        // One uniform template avoids mapped subcomponent input dispatch in coCircom.
+        note[i] = RecoveryNote();
+        note[i].who <== i+1;
         note[i].nonce <== nonce;
         for (var j=0; j<2; j++) note[i].key[j] <== recoveryKeys[2*i+j];
         for (var j=0; j<4; j++) {

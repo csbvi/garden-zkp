@@ -144,7 +144,9 @@ pub fn seal_entry(
     assert(token.balance_of(contract_address) == 355000, 'wrong custody');
     assert(early.consume(3).is_err(), 'early checkpoint');
     start_cheat_block_timestamp_global(3 * DAY);
-    let expected = poseidon_hash_span(array!['CHECKPOINT', *anchor().at(0), poseidon_hash_span(s)].span());
+    let expected = poseidon_hash_span(
+        array!['CHECKPOINT', *anchor().at(0), poseidon_hash_span(s)].span(),
+    );
     assert(reader.consume(3) == expected, 'wrong checkpoint');
     assert(early.consume(3).is_err(), 'repeated checkpoint');
     (contract_address, asset)

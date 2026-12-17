@@ -21,7 +21,7 @@ def source(op, **fields):
 
 
 def canonical(values, length):
-    require(len(values) == length and all(type(v) is int and 0 <= v < SCALAR_MODULUS for v in values))
+    require(type(values) is tuple and len(values) == length and all(type(v) is int and 0 <= v < SCALAR_MODULUS for v in values))
 
 
 def consent(words, index, principal, fee):

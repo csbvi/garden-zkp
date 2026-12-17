@@ -1,12 +1,13 @@
 """Commit the two local source projections into the ordinary close statement."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 import secrets
 import shutil
 import subprocess
 
-from integration.records import require, uint
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from integration.records import opened, record, require, sign, uint
 from poseidon_py.poseidon_hash import poseidon_hash_many
 from scripts.envelope import limbs
 
@@ -46,6 +47,7 @@ class EntryBinding:
     holder_salt: int = field(default_factory=lambda: secrets.randbits(192))
 
     signer: tuple = ()
+    certificate: tuple = ()
     recovery_keys: tuple = field(default_factory=lambda: tuple(secrets.randbelow(SCALAR_MODULUS) for _ in range(6)))
 
     def key(self, who):
@@ -92,20 +94,32 @@ class EntryBinding:
 
 
 class OpeningPin:
-    """Capture trusted state before intake, outside the later proof submission."""
+    """Synthetic one-shot observers. Only the pinned public keys survive intake."""
     def __init__(self):
+        self._observers = tuple(Ed25519PrivateKey.generate() for _ in range(2))
+        self.trusted = tuple(k.public_key() for k in self._observers)
         self.checkpoint = None
 
     def enroll(self, holders, *, signer):
-        require(self.checkpoint is None)
+        require(len(self._observers) == 2)
         binding = EntryBinding(holders, signer=signer)
-        self.checkpoint = binding.checkpoint()
-        return binding
+        digest, lo, hi, total = binding.checkpoint()
+        body = record("opening", digest=digest, root=lo + (hi << 128), ledger=total,
+                      sequence=2, day=1, deposit_end=1, funding_end=0, tickets=0)
+        certificate = tuple(sign(key, body) for key in self._observers)
+        self._observers = ()
+        return replace(binding, certificate=certificate)
 
     def check(self, fixture):
-        require(self.checkpoint is not None and self.checkpoint == fixture.binding.checkpoint())
-        digest, lo, hi, ledger = self.checkpoint
+        # Trust keys come from the caller. Read no balance, blind or recovery key.
+        signatures = fixture.binding.certificate
+        require(len(signatures) == len(self.trusted) == 2)
+        require(len({k.public_bytes_raw() for k in self.trusted}) == 2)
+        first, second = [opened(s, k, "opening") for s, k in zip(signatures, self.trusted)]
+        require(first == second)
         a = fixture.anchor
-        require((a["digest"], *split(a["root"]), a["ledger"]) == (digest, lo, hi, ledger))
+        for field in ("digest", "root", "ledger", "sequence", "day", "deposit_end", "funding_end", "tickets"):
+            require(type(a[field]) is int and a[field] == first[field])
         require((a["sequence"], a["day"], a["deposit_end"], a["funding_end"], a["tickets"]) == (2, 1, 1, 0, 0))
+        self.checkpoint = (a["digest"], *split(a["root"]), a["ledger"])
         return self.checkpoint

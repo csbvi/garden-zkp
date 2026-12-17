@@ -114,7 +114,9 @@ fn direct_requires_proof() {
     v.seal(result, proof);
     let view = IGardenReadV1Dispatcher { contract_address };
     assert(view.receipt_status(receipt) == 2, 'missing import');
-    let expected = poseidon_hash_span(array!['CHECKPOINT', *super::settlement::anchor().at(0), digest].span());
+    let expected = poseidon_hash_span(
+        array!['CHECKPOINT', *super::settlement::anchor().at(0), digest].span(),
+    );
     assert(view.checkpoint(3).digest == expected, 'wrong checkpoint');
 }
 
@@ -184,7 +186,9 @@ fn mock_fact_consumption(controls: bool) {
     }
     start_cheat_proof_facts(verifier, valid);
     v.seal(result, marker);
-    let expected = poseidon_hash_span(array!['CHECKPOINT', *super::settlement::anchor().at(0), digest].span());
+    let expected = poseidon_hash_span(
+        array!['CHECKPOINT', *super::settlement::anchor().at(0), digest].span(),
+    );
     assert(view.checkpoint(3).digest == expected && view.receipt_status(receipt) == 2, 'seal');
     if controls {
         let safe = IVaultSafeDispatcher { contract_address };

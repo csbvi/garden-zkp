@@ -2,6 +2,7 @@
 
 import json
 import secrets
+from dataclasses import replace
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
@@ -69,6 +70,24 @@ def hostile_witnesses():
         execute(work, "node", "close_js/generate_witness.js", "close_js/close.wasm",
                 "control.json", "control.wtns")
         execute(work, "snarkjs", "wtns", "check", "close.r1cs", "control.wtns")
+        # A fresh signature and a consistent public root must not legitimize
+        # encryption to a stranger or encryption of the wrong economic result.
+        stranger = replace(binding, recovery_keys=tuple(reversed(binding.recovery_keys)))
+        for recipient, amount in ((stranger, order["net"]), (binding, order["net"] + 1)):
+            forged = encrypt_opening(recipient, encrypted.bulletin, [*opening["holders"], amount],
+                                     [*opening["grant"], 0])
+            updated = dict(record, recovery_root=str(forged.root()))
+            updated["next_root"] = str(binding.successor(
+                updated, state, dict(principal=order["net"], fee=order["charge"])))
+            public = public_words(updated)
+            signed = authorize(key, public, 2, order["net"], order["charge"])
+            points = verify(binding, signed, public, 2, order["net"], order["charge"])
+            attack = dict(witness, **decimal(dict(publicWords=public, nonce=forged.nonce,
+                          ciphertext=list(forged.ciphertext), signature=list(signed), preimages=list(points))))
+            (work / "forged.json").write_text(json.dumps(attack))
+            error = execute(work, "node", "close_js/generate_witness.js", "close_js/close.wasm",
+                            "forged.json", "forged.wtns", reject=True)
+            require("RecoveryNote" in error)
         wires = {}
         for row in (work / "close.sym").read_text().splitlines():
             _, index, _, name = row.split(",")

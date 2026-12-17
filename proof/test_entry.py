@@ -109,8 +109,8 @@ class Entry(unittest.TestCase):
         from proof.authorization import verify
         from proof.run import sources
         f = self.fixture
-        words, _, order = sources(f)
-        self.assertNotIn("signature", sources(f)[1])
+        words, opening, order = sources(f)
+        self.assertNotIn("signature", opening)
         self.assertNotIn("recoveryKeys", order)
         for i in (4, 12, 15, 24, 38, 41, 49, 52):
             altered = words[:]
@@ -151,6 +151,14 @@ class Entry(unittest.TestCase):
         pin = OpeningPin()
         f = rehearse(bind=pin.enroll)
         pin.check(f)
+        signed = f.binding.certificate
+        for certificate in (signed[:1], signed[::-1], (signed[0], signed[0])):
+            wrong = copy(f)
+            wrong.binding = replace(f.binding, certificate=certificate)
+            with self.assertRaises(ValueError):
+                pin.check(wrong)
+        with self.assertRaises(ValueError):
+            OpeningPin().check(f)
         with self.assertRaises(ValueError):
             pin.enroll(f.binding.holders, signer=f.binding.signer)
         with patch("proof.run.setup") as setup, self.assertRaises(ValueError):

@@ -114,7 +114,7 @@ def compile_entry(work, modules, *, grant=False):
     execute(work, "circom2", "close.circom", "--r1cs", "--sym", "--O2", "--wasm")
     circuit = sha256((work / "close.r1cs").read_bytes()).hexdigest()
     expected = ("9d0899fabe544b455a9e5b4bd5c5ca3916c505316d8b367d8070c6cb0eed56be" if grant else
-                "9804b08298f09343f38308412461576172ee0c739cf78fa4c6f4778de7696a28")
+                "4ab704c9d8dcae8985bafb488e8489c8393b01d93f6b99813024fd03c18e7fa5")
     if circuit != expected:
         raise ValueError(f"unexpected {relation} R1CS digest {circuit}")
     return circuit
