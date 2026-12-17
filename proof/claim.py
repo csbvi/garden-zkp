@@ -10,7 +10,7 @@ from integration.records import DAY, digest, require
 from recovery.archive import Archive, Replica, restore
 from scripts.envelope import ROOT
 from .roots import SCALAR_MODULUS, commit, split
-from .run import cairo, compile_entry, decimal, execute, setup
+from .run import cairo, compile_entry, decimal, execute, export_proof, setup
 
 
 def commitment(note):
@@ -134,7 +134,6 @@ def verify_claims(grant, view, secret, files, archive, entries):
     with TemporaryDirectory(prefix="grant-spend-") as directory:
         work = Path(directory)
         circuit = compile_entry(work, modules, grant=True)
-        require(circuit == "9d0899fabe544b455a9e5b4bd5c5ca3916c505316d8b367d8070c6cb0eed56be")
         key = setup(work, power=12)
         print(f"Grant R1CS sha256 {circuit}, disposable VK sha256 {key}", flush=True)
         require(len(entries) == 2 and entries[0]["vk.json"] == entries[1]["vk.json"])
@@ -143,16 +142,10 @@ def verify_claims(grant, view, secret, files, archive, entries):
         trials = []
         for index, sample in enumerate(samples):
             words, prior = generate(work, sample, index)
-            trials.append((work, words, prior))
-        for i, fixture in enumerate((files, *entries)):
-            path = work / f"public{i}"
-            path.mkdir()
-            for name in ("proof0.json", "public0.json", "vk.json"):
-                (path / name).write_bytes(fixture[name])
-            if i == 0:
-                trials.append((path, award, [72, *entry]))
-            else:
-                words = list(map(int, json.loads(fixture["public0.json"])))
-                trials.append((path, words, []))
-        cairo(work, trials, grant=True)
-        print("The frozen vault imported 100000000 once and paid 15024 and 34976 from its verified award.", flush=True)
+            trials.append((export_proof(work, key, index), words, prior))
+    trials.append((files, award, [72, *entry]))
+    for fixture in entries:
+        words = list(map(int, json.loads(fixture["public0.json"])))
+        trials.append((fixture, words, []))
+    cairo(trials, grant=True)
+    print("The frozen vault imported 100000000 once and paid 15024 and 34976 from its verified award.", flush=True)

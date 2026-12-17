@@ -104,6 +104,9 @@ pub fn seal_entry(
     let reader = IReaderDispatcher { contract_address: consumer };
     let early = IReaderSafeDispatcher { contract_address: consumer };
     let token = IERC20Dispatcher { contract_address: asset };
+    // A commitment to the statement cannot stand in for the Groth16 proof.
+    assert(safe.seal(result, array![poseidon_hash_span(s)].span()).is_err(), 'digest only');
+    assert(v.close_statement(result, false) == s, 'changed statement');
     // A valid proof under the very same key, for a different signed order.
     assert(safe.seal(result, other).is_err(), 'swapped proof');
     let mut changed = result;

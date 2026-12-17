@@ -74,6 +74,8 @@ The adapter accepts only the pinned vault as caller and checks the chain and vau
 
 A real trial also needs independent evidence that the pinned source and constructor configuration were in the authenticated reference state. The current source class check alone cannot establish historical identity.
 
+The additional `direct_requires_proof` control injects the matching nine facts into the direct adapter and attempts to seal using the fact marker alone. The pending receipt, statement, sequence and balances must survive rejection. The same vault then has to accept the original Groth16 proof and store the expected checkpoint.
+
 ## Other implementations
 
 - [Optimized Rust](https://github.com/starknet-innovation/proving/releases/tag/starknet-v0.14.4-pf.1) released `4956275cf3094aab8046f7fa94580cf4926f1cd0` against `2b495a36d57a4bd754cdfa1c2b5bda8d92b37ec3` with nightly-2026-01-15. Its published recursive and Cairo proof bytes and output preimages matched their corresponding stock artifacts. The release reports upstream verification. The byte check below independently compares the archived files. It compares the release fixture only. The released base differs from the target V2 pin. The development heads checked were [upstream](https://github.com/starkware-libs/proving/tree/1f551cc506eb9f25e61c513962aed06eed173c43) and [fork](https://github.com/starknet-innovation/proving/tree/5ed02f27fa7a406e45e70f3476cdeee411eb0000). No fork speedup is inferred.

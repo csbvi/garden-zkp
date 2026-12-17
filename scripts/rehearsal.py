@@ -6,6 +6,7 @@ from integration.reader import enrollment, inspect, member
 from integration.records import DAY, digest
 from proof.claim import verify_claims
 from proof.roots import EntryBinding
+from proof.run import verify_entry
 from recovery.archive import restore
 from recovery.fixture import outage
 from recovery.terminal import authorize, rotation
@@ -25,7 +26,7 @@ def refuse(call, name):
     raise RuntimeError(f"unexpected acceptance of {name}")
 
 
-def run(verify_entry):
+def run():
     expected = json.loads((ROOT / "model/fixtures/expected.json").read_bytes())["rehearsal"]
     entry_proofs = []
     holder_secret = None
@@ -115,5 +116,4 @@ def run(verify_entry):
 
 
 if __name__ == "__main__":
-    from proof.run import verify_entry
-    run(verify_entry)
+    run()

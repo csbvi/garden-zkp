@@ -96,6 +96,30 @@ fn reject(adapter: ContractAddress, f: Span<felt252>, result: Outcome, receipt: 
 
 #[test]
 #[feature("safe_dispatcher")]
+fn direct_requires_proof() {
+    // Even the exact synthetic facts accepted by the parser cannot seal a direct vault.
+    let (source, _, logic) = prepare_source();
+    let (s, proof) = super::direct::inputs();
+    let adapter = declare("EntryVerifier").unwrap().contract_class();
+    let (verifier, _) = adapter.deploy(@array![logic.into()]).unwrap();
+    let (contract_address, _, _, receipt, result) = super::settlement::prepare_entry(
+        verifier, *adapter.class_hash, s,
+    );
+    let digest = poseidon_hash_span(s);
+    let valid = facts(poseidon_hash_span(message(source, logic, digest)));
+    start_cheat_block_number_global(120);
+    start_cheat_block_hash(verifier, 100, 123);
+    reject(verifier, valid, result, receipt);
+    let v = IVaultDispatcher { contract_address };
+    v.seal(result, proof);
+    let view = IGardenReadV1Dispatcher { contract_address };
+    assert(view.receipt_status(receipt) == 2, 'missing import');
+    let expected = poseidon_hash_span(array!['CHECKPOINT', 72, digest].span());
+    assert(view.checkpoint(3).digest == expected, 'wrong checkpoint');
+}
+
+#[test]
+#[feature("safe_dispatcher")]
 fn single_mock_seal() {
     mock_fact_consumption(false);
 }

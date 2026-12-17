@@ -2,6 +2,10 @@
 
 This is an isolated feasibility test for one ordinary entry per close, repeated with two different signed records. It runs a real REP3 witness computation, a collaborative BN254 Groth16 prover and two verifiers. It uses the [recovery fixture](../recovery/fixture.py) so the same entry carries a signed receipt and a retrievable, encrypted bulletin. The output is an experimental result. **Never use these keys or this relation to authorize vault payments.**
 
+The entry command and full rehearsal always use the generated Garaga verifier directly. They accept no verifier callback or proof-fact fallback. The full rehearsal releases the two public entry proofs to the frozen-grant test only after both snarkjs and Cairo accept the matching statements and the reader imports the checkpoint.
+
+The same compiler step checks the entry and grant R1CS fingerprints before setup. After proving, the driver checks the exported key against the digest from setup and stages only the completed proof, public signals and verification key for each trial. The private entry and grant directories are removed before their respective Garaga runs. The verifier also receives the expected public statements and any public calldata prefixes. This separation limits which files are handed to the verifier. All processes still share one host and user account.
+
 See the [SNIP-36 benchmark](benchmark/README.md) for the single-entry cost, the upstream builtin rejection and the limits of simulated proof facts.
 
 ## Reproduce
@@ -71,7 +75,7 @@ The helper handles the opening and order projections separately. Each uses a sep
 
 The [additional Foundry test](settlement.cairo) compiles the vault, token and independent consumer sources in the generated verifier's disposable package. This uses the proof compiler and preserves the separately pinned asset build. The [adapter](entry_adapter.cairo) calls the generated verifier and checks all 53 words before returning the vault's expected Poseidon digest. It accepts only the experimental ordinary entry profile. It cannot authorize exits.
 
-The test seeds sequence 2, its digest and root, the ledger, deposit cursors and the reader's prior checkpoint. It transfers 255,000 test-token units to back the opening. The 100,000 deposit uses the token allowance and the vault's receipt path. The vault independently reconstructs the statement from the deposit prefix, catalog, lock, authority and proposed successor. Two test replica roles attest it. The vault must reject a valid proof from the other trial and an altered archive digest with its own attestations, preserve the pending receipt, then seal exactly once with the matching proof. The consumer waits for activation and imports the expected digest once.
+The test seeds sequence 2, its digest and root, the ledger, deposit cursors and the reader's prior checkpoint. It transfers 255,000 test-token units to back the opening. The 100,000 deposit uses the token allowance and the vault's receipt path. The vault independently reconstructs the statement from the deposit prefix, catalog, lock, authority and proposed successor. Two test replica roles attest it. The vault must reject the bare statement digest, a valid proof from the other trial and an altered archive digest with its own attestations, preserve the pending receipt, then seal exactly once with the matching proof. The consumer waits for activation and imports the expected digest once.
 
 The predecessor was supplied as test state. The adapter is a test-only dependency. It does not establish continuity across multiple days, correctness of private authorizations or availability. The other custody unit tests still use controlled verifier responses.
 

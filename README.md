@@ -15,7 +15,7 @@ Garden ZKP is an experimental Cairo vault for a fixed-supply test token. Only [T
 | [Offline exit](recovery/README.md) | Padded encrypted bulletins, recovery after loss of the processors, late awards, key rotation and one-time simulated payments. |
 | [Collaborative proof](proof/README.md) | Three local coCircom parties generating Groth16 proofs for a bounded entry and a delayed award. One temporary key checks two separately signed entries in snarkjs and generated Cairo. |
 
-For one continuous rehearsal, install the [proof dependencies](proof/README.md) and run the following from the repository root.
+The local rehearsal uses direct Garaga verification. The [SNIP-36 comparison](proof/benchmark/README.md) runs separately and cannot authorize a close in the rehearsal. For one continuous rehearsal, install the [proof dependencies](proof/README.md) and run the following from the repository root.
 
 ```sh
 python3 -B -m scripts.rehearsal

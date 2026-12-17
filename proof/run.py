@@ -97,7 +97,12 @@ def compile_entry(work, modules, *, grant=False):
     for lib in ("poseidon.circom", "poseidon_constants.circom"):
         shutil.copyfile(modules / "circomlib/circuits" / lib, work / lib)
     execute(work, "circom2", "close.circom", "--r1cs", "--sym", "--O2", "--wasm")
-    return sha256((work / "close.r1cs").read_bytes()).hexdigest()
+    circuit = sha256((work / "close.r1cs").read_bytes()).hexdigest()
+    expected = ("9d0899fabe544b455a9e5b4bd5c5ca3916c505316d8b367d8070c6cb0eed56be" if grant else
+                "93fc9b2efcad72b1a1b50179af1415de71f9c110e933d8942b87a485ecd081dd")
+    if circuit != expected:
+        raise ValueError(f"unexpected {relation} R1CS digest {circuit}")
+    return circuit
 
 
 def setup(work, *, power=13):
@@ -205,6 +210,38 @@ def collaborate(work, words, opening, order, *, test_ingestion=True):
         require("OK!" in result)
 
 
+PUBLIC_FILES = ("proof0.json", "public0.json", "vk.json")
+
+
+def export_proof(work, key, index=0):
+    """Take a public snapshot independent of the worker files and their lifetime."""
+    files = {"vk.json": (work / "vk.json").read_bytes()}
+    require(sha256(files["vk.json"]).hexdigest() == key)
+    for name in ("proof", "public"):
+        files[f"{name}0.json"] = (work / f"{name}{index}.json").read_bytes()
+    return files
+
+
+def stage_proof(directory, files):
+    directory.mkdir()
+    for name in PUBLIC_FILES:
+        (directory / name).write_bytes(files[name])
+
+
+def prove_entry(work, sample, index, key, *, test_ingestion=True):
+    words, opening, order = sources(sample)
+    require(len(words) == 53 and all(0 <= n < 2**128 for n in words))
+    worker = work / f"trial{index}"
+    worker.mkdir()
+    for name in ("close.circom", "bounds.circom", "poseidon.circom", "poseidon_constants.circom",
+                 "close.zkey", "vk.json"):
+        (worker / name).hardlink_to(work / name)
+    collaborate(worker, words, opening, order, test_ingestion=test_ingestion)
+    files = export_proof(worker, key)
+    require(json.loads(files["public0.json"]) == list(map(str, words)))
+    return files, words, []
+
+
 def generate_verifier(work, *, grant=False):
     execute(work, "garaga", "gen", "--system", "groth16", "--vk", "vk.json",
             "--project-name", "local_entry")
@@ -221,20 +258,37 @@ def generate_verifier(work, *, grant=False):
     return verifier
 
 
-def write_calldata(directory, tests, i, index, prefix):
+def write_calldata(directory, tests, i, prefix):
     execute(directory, "garaga", "calldata", "--system", "groth16", "--vk", "vk.json",
-            "--proof", f"proof{index}.json", "--public-inputs", f"public{index}.json",
+            "--proof", "proof0.json", "--public-inputs", "public0.json",
             "--format", "snforge", "--output-path", tests)
     raw = tests / "proof_calldata.txt"
     header = "".join(f"{value:#x}\n" for value in prefix)
     (tests / f"proof{i}.txt").write_text(header + raw.read_text())
 
 
-def cairo(work, trials, *, grant=False):
-    verifier = generate_verifier(work, grant=grant)
+def cairo(trials, *, grant=False):
+    """Rebuild the direct Garaga package with only public material."""
+    require(len(trials) == (5 if grant else 2))
+    require(trials[0][0]["vk.json"] == trials[1][0]["vk.json"])
+    with TemporaryDirectory(prefix="garaga-") as directory:
+        public = []
+        for i, (files, words, prefix) in enumerate(trials):
+            path = Path(directory) / str(i)
+            stage_proof(path, files)
+            public.append((path, words, prefix))
+        if not grant:
+            modules = Path(shutil.which("circom2")).parent.parent
+            for i, (path, _, _) in enumerate(public):
+                execute(path, "node", HERE / "tamper.cjs", modules, public[1-i][0] / "public0.json")
+            print("snarkjs rejected 106 altered inputs and both exchanged vectors", flush=True)
+        verify_cairo(public, grant=grant)
+
+
+def verify_cairo(trials, *, grant):
+    verifier = generate_verifier(trials[0][0], grant=grant)
     tests = verifier / "tests"
     if grant:
-        require(len(trials) == 5)
         for name, index in (("award", 2), ("entry", 3)):
             directory = trials[index][0]
             execute(directory, "garaga", "gen", "--system", "groth16", "--vk", "vk.json",
@@ -250,8 +304,7 @@ def cairo(work, trials, *, grant=False):
         else:
             require(not prefix and len(expected) == 53 and all(0 <= word < 2**128 for word in expected))
         (tests / f"expected{i}.txt").write_text("".join(f"{v:#x}\n" for v in expected))
-        index = i if grant and i < 2 else 0
-        write_calldata(directory, tests, i, index, prefix)
+        write_calldata(directory, tests, i, prefix)
     # Report only compiler and case diagnostics from the public harness.
     # One cumulative test includes deployments and many accepted and rejected
     # transactions. This test-only allowance does not modify the contracts.
@@ -297,28 +350,15 @@ def verify_entry(fixture, *, public_trials=None):
         # proofs must verify against the original, unchanged key.
         other = rehearse(index=(fixture.index + 3) % 8, bind=EntryBinding)
         for i, sample in enumerate((fixture, other)):
-            directory = work / f"trial{i}"
-            directory.mkdir()
-            for path in ("close.circom", "bounds.circom", "poseidon.circom", "poseidon_constants.circom",
-                         "close.zkey", "vk.json"):
-                (directory / path).hardlink_to(work / path)
-            words, opening, order = sources(sample)
-            collaborate(directory, words, opening, order)
-            trials.append((directory, words, []))
+            trials.append(prove_entry(work, sample, i, key))
             report(f"entry {i+1}: three REP3 outputs verified by snarkjs")
-        first, second = (trial[1] for trial in trials)
-        require(all(first[i:i+2] != second[i:i+2] for i in (15, 24, 41)))
-        for i, (directory, _, _) in enumerate(trials):
-            other_public = trials[1-i][0] / "public0.json"
-            execute(directory, "node", HERE / "tamper.cjs", modules, other_public)
-        report("snarkjs rejected 106 altered inputs and both exchanged vectors")
-        cairo(work, trials)
-        if public_trials is not None:
-            for directory, _, _ in trials:
-                public_trials.append({name: (directory / name).read_bytes()
-                                      for name in ("proof0.json", "public0.json", "vk.json")})
-        report("GardenVault sealed the matching entry and the reader consumed its activated checkpoint")
-        report("one Cairo key verified both entries and rejected substitutions")
+    first, second = (trial[1] for trial in trials)
+    require(all(first[i:i+2] != second[i:i+2] for i in (15, 24, 41)))
+    cairo(trials)
+    if public_trials is not None:
+        public_trials.extend(files for files, _, _ in trials)
+    report("GardenVault sealed the matching entry and the reader consumed its activated checkpoint")
+    report("one direct Garaga key verified both entries and rejected substitutions")
     return True
 
 

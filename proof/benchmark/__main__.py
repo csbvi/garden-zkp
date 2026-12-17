@@ -90,7 +90,6 @@ def prepare(inner, public):
     modules = Path(shutil.which("circom2")).parent.parent
     with stage("compile", times):
         circuit = run.compile_entry(inner, modules)
-        require(circuit == "93fc9b2efcad72b1a1b50179af1415de71f9c110e933d8942b87a485ecd081dd")
     with stage("disposable_setup", times):
         vk = run.setup(inner)
     print(f"r1cs_sha256={circuit} vk_sha256={vk}")
@@ -109,24 +108,16 @@ def prepare(inner, public):
 
     def prove(index):
         sample = run.rehearse(index=index, bind=run.EntryBinding)
-        words, opening, order = run.sources(sample)
-        require(len(words) == 53 and all(0 <= n < 2**128 for n in words))
-        worker = inner / str(index)
-        worker.mkdir()
-        for name in ("close.circom", "bounds.circom", "poseidon.circom", "poseidon_constants.circom",
-                     "close.zkey", "vk.json"):
-            (worker / name).hardlink_to(inner / name)
-        run.collaborate(worker, words, opening, order, test_ingestion=False)
-        for name in ("proof0.json", "public0.json"):
-            shutil.copyfile(worker / name, public / name)
+        files, words, _ = run.prove_entry(inner, sample, index, vk, test_ingestion=False)
+        run.stage_proof(public / str(index), files)
         return words
 
     # Preserve exactly one measured input and a distinct substitution control.
     with stage("inner", times):
         first = prove(1)
     with stage("calldata", times):
-        run.write_calldata(public, tests, 0, 0, [])
-    raw = (public / "proof0.json").read_bytes()
+        run.write_calldata(public / "1", tests, 0, [])
+    raw = (public / "1/proof0.json").read_bytes()
     limb_bytes = b"".join(n.to_bytes(16, "big") for n in first)
     print(f"proof_json_bytes={len(raw)} proof_sha256={sha256(raw).hexdigest()} "
           f"statement_sha256={sha256(limb_bytes).hexdigest()}")
@@ -134,7 +125,7 @@ def prepare(inner, public):
         # Keep the same key but use an independent signed order in a different slot.
         other = prove(4)
         require(all(first[i:i+2] != other[i:i+2] for i in (15, 24, 41)))
-        run.write_calldata(public, tests, 1, 0, [])
+        run.write_calldata(public / "4", tests, 1, [])
     for i, words in enumerate((first, other)):
         (tests / f"expected{i}.txt").write_text("".join(f"{v:#x}\n" for v in words))
     felts = len((tests / "proof0.txt").read_text().splitlines())
@@ -174,7 +165,7 @@ def benchmark(public, gate):
     # Outcome (12), marker span (2) and the nine v2 proof facts.
     print(f"simulated_seal_l2={parser} hypothetical_partial_l2={parser+75_000_000+23*5120}")
     for test in ("check_joint_close", "verified_entry_reaches_custody",
-                 "virtual_rejections", "mock_fact_rejections"):
+                 "direct_requires_proof", "virtual_rejections", "mock_fact_rejections"):
         forge(package, test)
     require((run.HERE / "Scarb.lock").read_bytes() == (package / "Scarb.lock").read_bytes())
 

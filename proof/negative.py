@@ -51,8 +51,7 @@ def hostile_witnesses():
     modules = Path(shutil.which("circom2")).parent.parent
     with TemporaryDirectory(prefix="hostile-entry-") as directory:
         work = Path(directory)
-        circuit = compile_entry(work, modules)
-        require(circuit == "93fc9b2efcad72b1a1b50179af1415de71f9c110e933d8942b87a485ecd081dd")
+        compile_entry(work, modules)
         witness = decimal(dict(publicWords=words, **opening, **order))
         (work / "control.json").write_text(json.dumps(witness))
         execute(work, "node", "close_js/generate_witness.js", "close_js/close.wasm",

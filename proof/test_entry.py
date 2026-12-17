@@ -3,7 +3,10 @@
 import unittest
 from copy import copy, deepcopy
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 from integration.receipts import fold, root
 from integration.reader import inspect, member
@@ -13,15 +16,74 @@ from recovery.fixture import rehearse
 from scripts.envelope import limbs
 
 
+class DirectVerification(unittest.TestCase):
+    def test_only_completed_public_artifacts_leave_proving(self):
+        from proof.run import export_proof, stage_proof
+
+        with TemporaryDirectory() as path:
+            work = Path(path)
+            public = {"vk.json": b"key", "public0.json": b"[1]", "proof0.json": b"proof"}
+            for name, data in public.items():
+                (work / name).write_bytes(data)
+            for name in ("close.zkey", "w0", "in0", "private.json", "party0.toml"):
+                (work / name).write_bytes(b"private")
+            key = sha256(public["vk.json"]).hexdigest()
+            self.assertEqual(export_proof(work, key), public)
+            staged = work / "staged"
+            stage_proof(staged, dict(public, context=123, private=b"hidden"))
+            self.assertEqual({f.name: f.read_bytes() for f in staged.iterdir()}, public)
+            (work / "vk.json").write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                export_proof(work, key)
+
+    def test_direct_and_benchmark_reject_changed_entry_circuit(self):
+        from proof.run import compile_entry
+        with TemporaryDirectory() as path, patch("proof.run.execute") as command:
+            work = Path(path)
+            (work / "close.r1cs").write_bytes(b"changed")
+            with patch("proof.run.shutil.copyfile"), self.assertRaises(ValueError):
+                compile_entry(work, work)
+            command.assert_called_once()
+
+    def test_private_files_gone_before_direct_verification(self):
+        from proof.run import verify_entry
+        private = []
+        proofs = []
+
+        def setup(work):
+            private.append(work)
+            (work / "w0").write_bytes(b"witness")
+            return "key"
+
+        def verify(trials):
+            self.assertEqual(trials, samples)
+            self.assertFalse(private[0].exists())
+            self.assertEqual(proofs, [])
+            raise RuntimeError("rejected by Cairo")
+
+        samples = [({"proof0.json": b"proof"}, [i] * 53, []) for i in (0, 1)]
+        with (
+            patch("builtins.print"),
+            patch("proof.run.shutil.which", return_value="/bin/circom2"),
+            patch("proof.run.compile_entry", return_value="fixture"),
+            patch("proof.run.setup", setup),
+            patch("proof.run.rehearse"),
+            patch("proof.run.prove_entry", side_effect=samples),
+            patch("proof.run.cairo", verify),
+            self.assertRaisesRegex(RuntimeError, "rejected by Cairo"),
+        ):
+            verify_entry(SimpleNamespace(index=1), public_trials=proofs)
+        self.assertEqual(proofs, [])
+
+
 class Entry(unittest.TestCase):
     def setUp(self):
         self.fixture = rehearse(bind=EntryBinding)
 
     def test_real_constraint_and_cross_verification_path(self):
         self.assertTrue((Path(__file__).parent / 'close.circom').is_file())
-        from proof.run import verify_entry
         from scripts.rehearsal import run
-        run(verify_entry)
+        run()
 
     def test_reject_mutated_reference_witnesses(self):
         from proof.negative import hostile_witnesses
