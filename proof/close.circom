@@ -2,6 +2,56 @@ pragma circom 2.2.0;
 include "./poseidon.circom";
 
 include "./bounds.circom";
+include "eddsaposeidon.circom";
+
+// Fixed three-word ZK-Kit Poseidon ciphertext plus its authentication word.
+// PoseidonEx exposes the full width-four permutation from circomlib.
+template RecoveryNote(who) {
+    signal input key[2];
+    signal input cipher[4];
+    signal input nonce;
+    signal input balance;
+    signal input grant;
+    component pad = PoseidonEx(3, 4);
+    pad.initialState <== 0;
+    pad.inputs[0] <== key[0];
+    pad.inputs[1] <== key[1];
+    pad.inputs[2] <== (3 << 128) + 4*nonce + who;
+    // Profile 1, sequence 3, holder, LP position, unpaid fee grant.
+    cipher[0] === pad.out[1] + 10300 + who;
+    cipher[1] === pad.out[2] + balance;
+    cipher[2] === pad.out[3] + grant;
+    component tag = PoseidonEx(3, 2);
+    tag.initialState <== pad.out[0];
+    for (var i=0; i<3; i++) tag.inputs[i] <== cipher[i];
+    tag.out[1] === cipher[3];
+}
+
+// Constrain A and R to non-identity prime subgroup points by witnessing
+// a curve point whose cofactor multiple is the supplied point.
+template Subgroup() {
+    signal input point[2];
+    signal input preimage[2];
+    component check = BabyCheck();
+    check.x <== preimage[0];
+    check.y <== preimage[1];
+    component twice[3];
+    for (var i=0; i<3; i++) {
+        twice[i] = BabyDbl();
+        if (i == 0) {
+            twice[i].x <== preimage[0];
+            twice[i].y <== preimage[1];
+        } else {
+            twice[i].x <== twice[i-1].xout;
+            twice[i].y <== twice[i-1].yout;
+        }
+    }
+    point[0] === twice[2].xout;
+    point[1] === twice[2].yout;
+    component zero = IsZero();
+    zero.in <== point[0];
+    zero.out === 0;
+}
 
 // One accepted entry and seven dummies. Setup is independent of the records.
 template Close() {
@@ -18,6 +68,21 @@ template Close() {
     signal input charge;
     signal input net;
     signal input entrySalt;
+    signal input signer[2];
+    signal input signature[3];
+    signal input preimages[4];
+    signal input enrollment[2];
+    signal input holderSalt;
+    signal input recoveryKeys[6];
+    signal input ciphertext[12];
+    signal input nonce;
+    signal input bulletin[2];
+
+    publicWords[12] === 3;
+    publicWords[4] === 1;
+    publicWords[5] === 0;
+    publicWords[6] === 2;
+    publicWords[7] === 0;
 
     publicWords[0] === 370463296596; // VAULT
     publicWords[1] === 1;
@@ -97,11 +162,15 @@ template Close() {
     }
 
     // The opening is independent of all data from the incoming day.
-    component opening = Poseidon(4);
+    component opening = Poseidon(13);
     opening.inputs[0] <== 1;
     opening.inputs[1] <== openingSalt;
     opening.inputs[2] <== holders[0];
     opening.inputs[3] <== holders[1];
+    opening.inputs[4] <== publicWords[12] - 1;
+    opening.inputs[5] <== signer[0];
+    opening.inputs[6] <== signer[1];
+    for (var i=0; i<6; i++) opening.inputs[7+i] <== recoveryKeys[i];
     component previous = CanonicalRoot();
     previous.low <== publicWords[15];
     previous.high <== publicWords[16];
@@ -131,6 +200,84 @@ template Close() {
             else chunk[i].inputs[j] <== 0;
         }
     }
+    // Current authority and the previous opening must name the same signing key.
+    component credential = Poseidon(6);
+    credential.inputs[0] <== 15;
+    credential.inputs[1] <== holderSalt;
+    component limb[4];
+    for (var i=0; i<2; i++) {
+        limb[i] = Bounded(128);
+        limb[i].x <== enrollment[i];
+        limb[i+2] = Bounded(128);
+        limb[i+2].x <== bulletin[i];
+        credential.inputs[i+2] <== enrollment[i];
+        credential.inputs[i+4] <== signer[i];
+    }
+    component authority = Poseidon(4);
+    authority.inputs[0] <== 6;
+    authority.inputs[1] <== 3;
+    authority.inputs[2] <== credential.out;
+    authority.inputs[3] <== 0;
+    component current = CanonicalRoot();
+    current.low <== publicWords[38];
+    current.high <== publicWords[39];
+    current.value <== authority.out;
+
+    component validKey = Subgroup();
+    component validR = Subgroup();
+    for (var i=0; i<2; i++) {
+        validKey.point[i] <== signer[i];
+        validKey.preimage[i] <== preimages[i];
+        validR.point[i] <== signature[i];
+        validR.preimage[i] <== preimages[i+2];
+    }
+    // A final member authorization over the whole close, including its successor.
+    component authorization = Poseidon(10);
+    authorization.inputs[0] <== 16;
+    for (var i=0; i<4; i++) authorization.inputs[i+1] <== chunk[i].out;
+    authorization.inputs[5] <== publicWords[41];
+    authorization.inputs[6] <== publicWords[42];
+    authorization.inputs[7] <== slots;
+    authorization.inputs[8] <== net;
+    authorization.inputs[9] <== charge;
+    component consent = EdDSAPoseidonVerifier();
+    consent.enabled <== 1;
+    consent.Ax <== signer[0];
+    consent.Ay <== signer[1];
+    consent.R8x <== signature[0];
+    consent.R8y <== signature[1];
+    consent.S <== signature[2];
+    consent.M <== authorization.out;
+
+    component nonceBound = Bounded(126);
+    nonceBound.x <== nonce;
+    component archive = Poseidon(16);
+    archive.inputs[0] <== 17;
+    archive.inputs[1] <== bulletin[0];
+    archive.inputs[2] <== bulletin[1];
+    archive.inputs[3] <== nonce;
+    component note[3];
+    for (var i=0; i<3; i++) {
+        note[i] = RecoveryNote(i+1);
+        note[i].nonce <== nonce;
+        for (var j=0; j<2; j++) note[i].key[j] <== recoveryKeys[2*i+j];
+        for (var j=0; j<4; j++) {
+            note[i].cipher[j] <== ciphertext[4*i+j];
+            archive.inputs[4+4*i+j] <== ciphertext[4*i+j];
+        }
+        if (i < 2) {
+            note[i].balance <== holders[i];
+            note[i].grant <== grant[i];
+        } else {
+            note[i].balance <== net;
+            note[i].grant <== 0;
+        }
+    }
+    component recovery = CanonicalRoot();
+    recovery.low <== publicWords[49];
+    recovery.high <== publicWords[50];
+    recovery.value <== archive.out;
+
     component outputNote = Poseidon(13);
     outputNote.inputs[0] <== 3;
     outputNote.inputs[1] <== openingSalt;

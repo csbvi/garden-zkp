@@ -74,7 +74,7 @@ def rehearse(accepted=True, *, archive=None, index=2, binding=None):
         record_['next_root'] = str(binding.successor(record_, root(state), outcome))
     anchor = dict(sequence=2, day=1, root=int(record_['previous_root']), ledger=sum(map(int, source['holders'])),
                   offer_root=int(record_['offer_root']), authority_root=int(record_['authority_root']),
-                  deposit_end=1, funding_end=0, digest=72, block=51, block_hash=211, tickets=0)
+                  deposit_end=1, funding_end=0, digest=binding.checkpoint()[0] if binding else 72, block=51, block_hash=211, tickets=0)
     balance = anchor['ledger'] + amount
     public = dict(statement=record_, digest=checkpoint(record_, anchor['digest']),
                   block=52, parent=211, sealed=2*DAY+80000, balance=balance,

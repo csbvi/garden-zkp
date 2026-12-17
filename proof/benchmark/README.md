@@ -13,9 +13,11 @@ python3 -Bu -m proof.benchmark
 
 The first command is the minimal reproducer. It downloads one SHA-256-pinned Rust source file and compiles the [upstream predicate](https://github.com/starkware-libs/sequencer/blob/148de44521b49e32c5a675e287572768932cc99e/crates/starknet_transaction_prover/src/proving/prover.rs#L31-L72) verbatim with a small enum and command-line harness. Zero counts pass. One instance of **any** of `range_check96`, `add_mod` or `mul_mod` fails. The second command measures the actual dispatch and wrapper separately, passes both counter sets through the same function and requires matching rejections. Missing or changed evidence stops the run. A green test here means the incompatibility reproduced.
 
-The script generates a new power-13 setup, one verification key and two independent synthetic orders. The second valid proof serves only as a substitution control. It checks all three REP3 workers' outputs in snarkjs. Garaga receives only the public verification key, completed proof and public limbs. The script destroys the private directory before running Foundry. The Rust predicate receives only four integer counts. Never reuse these disposable keys or submit the synthetic invocations.
+The script generates a new power-14 setup, one verification key and two independent synthetic orders. The second valid proof serves only as a substitution control. It checks all three REP3 workers' outputs in snarkjs. Garaga receives only the public verification key, completed proof and public limbs. The script destroys the private directory before running Foundry. The Rust predicate receives only four integer counts. Never reuse these disposable keys or submit the synthetic invocations.
 
-## What ran
+## Historical measurements before the authorization and recovery extension
+
+The table below uses the original power-13 circuit. The current [entry relation](../README.md#entry-authorization-recovery-and-predecessor) uses different constraints, a separately pinned opening and fresh keys. Rerun the comparison to measure it.
 
 [Reference run](https://github.com/csbvi/garden-zkp/actions/runs/49500422952/job/152389322757) on 15 December 2026 at `66d4321a12a90c32015607b8b95eb7c07a175e28`, based on `13ddfc967dbaf23594f80c158e48192799d2f2f6`. GitHub-hosted Ubuntu 24.04 x86-64, four logical CPUs, Intel Xeon 6975P-C, Python 3.13.18, Node 22, coCircom 0.10.0, Circom 2.2.3, snarkjs 0.7.6, Garaga 2.0.0, Scarb 2.22.0, Foundry 0.65.0 and USC 2.12.0.
 
@@ -100,4 +102,4 @@ The additional `direct_requires_proof` control injects the matching nine facts i
 )
 ```
 
-**Trust boundary.** Three local REP3 processes demonstrate compatibility only. The host sees the synthetic sources and any two parties can reconstruct. The disposable setup provides no production soundness assurance. Signatures, correct encrypted recovery, independent availability, authenticated prior state and a complete daily transition remain outside the bounded relation. Wrapping preserves those gaps and adds the [phase-one consensus and prover assumptions](https://community.starknet.io/t/snip-36-in-protocol-proof-verification/116123). Do not rely on outer zero knowledge or Ethereum verification for them.
+**Trust boundary.** Three local REP3 processes demonstrate compatibility only. The host sees the synthetic sources and any two parties can reconstruct. The disposable setup provides no production soundness assurance. The extended entry covers one final member signature, three encrypted balance records and continuity from a locally pinned opening. Original record signatures, the full archive, independent availability, chain history and a complete daily transition remain external. Wrapping preserves those gaps and adds the [phase-one consensus and prover assumptions](https://community.starknet.io/t/snip-36-in-protocol-proof-verification/116123). Do not rely on outer zero knowledge or Ethereum verification for them.

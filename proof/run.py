@@ -16,13 +16,14 @@ from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives import hashes, serialization
 
-from integration.reader import inspect, member
+from integration.reader import enrollment, inspect, member
 from integration.receipts import fold, root
 from integration.records import DAY, digest, require
 from recovery.archive import restore
 from recovery.fixture import rehearse
 from .custody import install_custody_test, install_verifier
-from .roots import EntryBinding, public_words, split
+from .roots import EntryBinding, OpeningPin, public_words, split
+from .authorization import retrieve, verify
 
 HERE = Path(__file__).resolve().parent
 COMMON = ["--curve", "BN254", "--protocol", "REP3"]
@@ -38,7 +39,9 @@ def sources(fixture):
     outcome = member(fixture, seen)
     require(outcome["accepted"] and outcome["cash_after"] == 0)
     require(fixture.archive.digest == int(record["archive_digest"]))
-    require(fixture.archive.root == int(record["recovery_root"]))
+    recovery_root = int(record["recovery_root"])
+    encrypted = retrieve(recovery_root, fixture.replicas)
+    require(fixture.archive.root == encrypted.bulletin)
 
     def opening_for(who, view, count):
         package = restore(fixture.archive, fixture.replicas, view)
@@ -74,6 +77,13 @@ def sources(fixture):
         opening["grant"].append(award["amount"])
     require(tuple(opening["holders"]) == binding.holders)
     require(opening["grant"] == binding.grants(order["charge"]))
+    for who, amounts in enumerate(zip([*opening["holders"], order["net"]], [*opening["grant"], 0]), 1):
+        require(encrypted.restore(recovery_root, who, binding.key(who)) == amounts)
+    preimages = verify(binding, fixture.consent, words, fixture.index, order["net"], order["charge"])
+    opening.update(recoveryKeys=list(binding.recovery_keys), nonce=encrypted.nonce,
+                   ciphertext=list(encrypted.ciphertext), bulletin=split(encrypted.bulletin))
+    order.update(signer=list(binding.signer), signature=list(fixture.consent), preimages=list(preimages),
+                 holderSalt=binding.holder_salt, enrollment=split(enrollment(fixture)))
     return words, opening, order
 
 
@@ -94,18 +104,23 @@ def compile_entry(work, modules, *, grant=False):
     relation = "claim.circom" if grant else "close.circom"
     shutil.copyfile(HERE / relation, work / "close.circom")
     shutil.copyfile(HERE / "bounds.circom", work / "bounds.circom")
-    for lib in ("poseidon.circom", "poseidon_constants.circom"):
+    libraries = ["poseidon", "poseidon_constants"]
+    if not grant:
+        libraries.extend("eddsaposeidon bitify aliascheck compconstant comparators binsum babyjub "
+                         "escalarmulany escalarmulfix mux3 montgomery".split())
+    for name in libraries:
+        lib = name + ".circom"
         shutil.copyfile(modules / "circomlib/circuits" / lib, work / lib)
     execute(work, "circom2", "close.circom", "--r1cs", "--sym", "--O2", "--wasm")
     circuit = sha256((work / "close.r1cs").read_bytes()).hexdigest()
     expected = ("9d0899fabe544b455a9e5b4bd5c5ca3916c505316d8b367d8070c6cb0eed56be" if grant else
-                "93fc9b2efcad72b1a1b50179af1415de71f9c110e933d8942b87a485ecd081dd")
+                "9804b08298f09343f38308412461576172ee0c739cf78fa4c6f4778de7696a28")
     if circuit != expected:
         raise ValueError(f"unexpected {relation} R1CS digest {circuit}")
     return circuit
 
 
-def setup(work, *, power=13):
+def setup(work, *, power=14):
     def entropy():
         return secrets.token_hex(32).encode() + b"\n"
 
@@ -233,9 +248,8 @@ def prove_entry(work, sample, index, key, *, test_ingestion=True):
     require(len(words) == 53 and all(0 <= n < 2**128 for n in words))
     worker = work / f"trial{index}"
     worker.mkdir()
-    for name in ("close.circom", "bounds.circom", "poseidon.circom", "poseidon_constants.circom",
-                 "close.zkey", "vk.json"):
-        (worker / name).hardlink_to(work / name)
+    for path in (*work.glob("*.circom"), work / "close.zkey", work / "vk.json"):
+        (worker / path.name).hardlink_to(path)
     collaborate(worker, words, opening, order, test_ingestion=test_ingestion)
     files = export_proof(worker, key)
     require(json.loads(files["public0.json"]) == list(map(str, words)))
@@ -267,7 +281,7 @@ def write_calldata(directory, tests, i, prefix):
     (tests / f"proof{i}.txt").write_text(header + raw.read_text())
 
 
-def cairo(trials, *, grant=False):
+def cairo(trials, checkpoint, *, grant=False):
     """Rebuild the direct Garaga package with only public material."""
     require(len(trials) == (5 if grant else 2))
     require(trials[0][0]["vk.json"] == trials[1][0]["vk.json"])
@@ -282,12 +296,18 @@ def cairo(trials, *, grant=False):
             for i, (path, _, _) in enumerate(public):
                 execute(path, "node", HERE / "tamper.cjs", modules, public[1-i][0] / "public0.json")
             print("snarkjs rejected 106 altered inputs and both exchanged vectors", flush=True)
-        verify_cairo(public, grant=grant)
+        verify_cairo(public, checkpoint, grant=grant)
 
 
-def verify_cairo(trials, *, grant):
+def stage_checkpoint(tests, checkpoint):
+    require(len(checkpoint) == 4)
+    (tests / "prior.txt").write_text("".join(f"{word:#x}\n" for word in checkpoint))
+
+
+def verify_cairo(trials, checkpoint, *, grant):
     verifier = generate_verifier(trials[0][0], grant=grant)
     tests = verifier / "tests"
+    stage_checkpoint(tests, checkpoint)
     if grant:
         for name, index in (("award", 2), ("entry", 3)):
             directory = trials[index][0]
@@ -332,7 +352,8 @@ def verify_cairo(trials, *, grant):
     require((HERE / "Scarb.lock").read_bytes() == (verifier / "Scarb.lock").read_bytes())
 
 
-def verify_entry(fixture, *, public_trials=None):
+def verify_entry(fixture, pin, *, public_trials=None):
+    checkpoint = pin.check(fixture)
     modules = Path(shutil.which("circom2")).parent.parent
     start = monotonic()
 
@@ -348,13 +369,15 @@ def verify_entry(fixture, *, public_trials=None):
         trials = []
         # New accounts, signatures, archive and a different active slot. Both
         # proofs must verify against the original, unchanged key.
-        other = rehearse(index=(fixture.index + 3) % 8, bind=EntryBinding)
+        alternate = OpeningPin()
+        other = rehearse(index=(fixture.index + 3) % 8, bind=alternate.enroll)
+        alternate.check(other)
         for i, sample in enumerate((fixture, other)):
             trials.append(prove_entry(work, sample, i, key))
             report(f"entry {i+1}: three REP3 outputs verified by snarkjs")
     first, second = (trial[1] for trial in trials)
     require(all(first[i:i+2] != second[i:i+2] for i in (15, 24, 41)))
-    cairo(trials)
+    cairo(trials, checkpoint)
     if public_trials is not None:
         public_trials.extend(files for files, _, _ in trials)
     report("GardenVault sealed the matching entry and the reader consumed its activated checkpoint")
@@ -363,4 +386,5 @@ def verify_entry(fixture, *, public_trials=None):
 
 
 if __name__ == "__main__":
-    verify_entry(rehearse(bind=EntryBinding))
+    pin = OpeningPin()
+    verify_entry(rehearse(bind=pin.enroll), pin)

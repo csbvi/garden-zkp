@@ -6,6 +6,7 @@ use local_entry::protocol::{
     IVaultDispatcherTrait, IVaultSafeDispatcher, IVaultSafeDispatcherTrait, Outcome,
 };
 use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
+use snforge_std::fs::{FileTrait, read_txt};
 use snforge_std::{
     ContractClassTrait, DeclareResultTrait, declare, map_entry_address,
     start_cheat_block_timestamp_global, start_cheat_caller_address, stop_cheat_caller_address,
@@ -28,6 +29,17 @@ fn attest(v: IVaultDispatcher, result: Outcome) {
         v.attest(id);
     }
     stop_cheat_caller_address(v.contract_address);
+}
+
+// The driver records this checkpoint before intake, independently of the proof.
+pub fn anchor() -> Span<felt252> {
+    let a = read_txt(@FileTrait::new("tests/prior.txt"));
+    assert(a.len() == 4 && *a.at(3) == 255000, 'prior shape');
+    let expected = poseidon_hash_span(
+        array!['OPENING', 'SN_SEPOLIA', 1, 2, 2, 1, 0, *a.at(1), *a.at(2), *a.at(3)].span(),
+    );
+    assert(*a.at(0) == expected, 'wrong anchor');
+    a.span()
 }
 
 pub fn prepare_entry(
@@ -54,14 +66,15 @@ pub fn prepare_entry(
 
     // Start at the reader's synthetic anchor. Only predecessor history and
     // opening counters are seeded. The asset balance comes from a transfer.
+    let a = anchor();
     store(contract_address, selector!("latest"), array![2].span());
-    store(contract_address, selector!("ledger"), array![255000].span());
+    store(contract_address, selector!("ledger"), a.slice(3, 1));
     store(contract_address, selector!("deposit_start"), array![1].span());
     store(contract_address, selector!("deposit_end"), array![1].span());
     let prior = map_entry_address(selector!("history"), array![2].span());
-    store(contract_address, prior, array![72, *s.at(15), *s.at(16)].span());
+    store(contract_address, prior, a.slice(0, 3));
     store(consumer, selector!("last"), array![2].span());
-    store(consumer, prior, array![72].span());
+    store(consumer, prior, a.slice(0, 1));
     start_cheat_caller_address(asset, address(101));
     assert(token.transfer(contract_address, 255000), 'seed transfer');
     assert(token.approve(contract_address, 100000), 'allowance');
@@ -104,6 +117,14 @@ pub fn seal_entry(
     let reader = IReaderDispatcher { contract_address: consumer };
     let early = IReaderSafeDispatcher { contract_address: consumer };
     let token = IERC20Dispatcher { contract_address: asset };
+    // Change the actual prior state, then attest even this wrong statement.
+    let slot = map_entry_address(selector!("history"), array![2].span());
+    let a = anchor();
+    store(contract_address, slot, array![*a.at(0), *a.at(1) + 1, *a.at(2)].span());
+    attest(v, result);
+    assert(safe.seal(result, proof).is_err(), 'wrong predecessor');
+    assert(view.receipt_status(receipt) == 1, 'stale import');
+    store(contract_address, slot, a.slice(0, 3));
     // A commitment to the statement cannot stand in for the Groth16 proof.
     assert(safe.seal(result, array![poseidon_hash_span(s)].span()).is_err(), 'digest only');
     assert(v.close_statement(result, false) == s, 'changed statement');
@@ -123,7 +144,7 @@ pub fn seal_entry(
     assert(token.balance_of(contract_address) == 355000, 'wrong custody');
     assert(early.consume(3).is_err(), 'early checkpoint');
     start_cheat_block_timestamp_global(3 * DAY);
-    let expected = poseidon_hash_span(array!['CHECKPOINT', 72, poseidon_hash_span(s)].span());
+    let expected = poseidon_hash_span(array!['CHECKPOINT', *anchor().at(0), poseidon_hash_span(s)].span());
     assert(reader.consume(3) == expected, 'wrong checkpoint');
     assert(early.consume(3).is_err(), 'repeated checkpoint');
     (contract_address, asset)

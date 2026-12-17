@@ -53,6 +53,6 @@ fn single_direct_seal() {
     let _after = read_txt(@FileTrait::new("end.txt"));
     assert(view.receipt_status(receipt) == 2, 'receipt');
     assert(v.custody().ledger == 355000, 'ledger');
-    let digest = poseidon_hash_span(array!['CHECKPOINT', 72, poseidon_hash_span(s)].span());
+    let digest = poseidon_hash_span(array!['CHECKPOINT', *super::settlement::anchor().at(0), poseidon_hash_span(s)].span());
     assert(view.checkpoint(3).digest == digest, 'checkpoint');
 }

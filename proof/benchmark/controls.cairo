@@ -114,7 +114,7 @@ fn direct_requires_proof() {
     v.seal(result, proof);
     let view = IGardenReadV1Dispatcher { contract_address };
     assert(view.receipt_status(receipt) == 2, 'missing import');
-    let expected = poseidon_hash_span(array!['CHECKPOINT', 72, digest].span());
+    let expected = poseidon_hash_span(array!['CHECKPOINT', *super::settlement::anchor().at(0), digest].span());
     assert(view.checkpoint(3).digest == expected, 'wrong checkpoint');
 }
 
@@ -170,9 +170,9 @@ fn mock_fact_consumption(controls: bool) {
         reject(verifier, valid, result, receipt);
         start_cheat_chain_id_global('SN_SEPOLIA');
         let prior = map_entry_address(selector!("history"), array![2].span());
-        store(contract_address, prior, array![72, 17, 18].span());
+        store(contract_address, prior, array![*super::settlement::anchor().at(0), 17, 18].span());
         reject(verifier, valid, result, receipt);
-        store(contract_address, prior, array![72, *s.at(15), *s.at(16)].span());
+        store(contract_address, prior, super::settlement::anchor().slice(0, 3));
         start_cheat_block_timestamp_global(2 * DAY + SEAL);
         reject(verifier, valid, result, receipt);
         start_cheat_block_timestamp_global(2 * DAY + 80000);
@@ -184,7 +184,7 @@ fn mock_fact_consumption(controls: bool) {
     }
     start_cheat_proof_facts(verifier, valid);
     v.seal(result, marker);
-    let expected = poseidon_hash_span(array!['CHECKPOINT', 72, digest].span());
+    let expected = poseidon_hash_span(array!['CHECKPOINT', *super::settlement::anchor().at(0), digest].span());
     assert(view.checkpoint(3).digest == expected && view.receipt_status(receipt) == 2, 'seal');
     if controls {
         let safe = IVaultSafeDispatcher { contract_address };

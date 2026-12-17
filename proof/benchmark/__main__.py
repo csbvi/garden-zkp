@@ -107,7 +107,11 @@ def prepare(inner, public):
             lib.write("mod direct;\nmod controls;\n")
 
     def prove(index):
-        sample = run.rehearse(index=index, bind=run.EntryBinding)
+        pin = run.OpeningPin()
+        sample = run.rehearse(index=index, bind=pin.enroll)
+        checkpoint = pin.check(sample)
+        if index == 1:
+            run.stage_checkpoint(tests, checkpoint)
         files, words, _ = run.prove_entry(inner, sample, index, vk, test_ingestion=False)
         run.stage_proof(public / str(index), files)
         return words

@@ -5,7 +5,8 @@ import json
 from integration.reader import enrollment, inspect, member
 from integration.records import DAY, digest
 from proof.claim import verify_claims
-from proof.roots import EntryBinding
+from proof.roots import OpeningPin
+from proof.authorization import retrieve
 from proof.run import verify_entry
 from recovery.archive import restore
 from recovery.fixture import outage
@@ -29,6 +30,7 @@ def refuse(call, name):
 def run():
     expected = json.loads((ROOT / "model/fixtures/expected.json").read_bytes())["rehearsal"]
     entry_proofs = []
+    pin = OpeningPin()
     holder_secret = None
     verified_digest = verified_opening = None
 
@@ -41,18 +43,21 @@ def run():
         record = seen["statement"]
         check(len(message) == 53 * 16, "unexpected statement length")
         check(record["archive_digest"] == f.archive.digest, "wrong archive")
-        check(record["recovery_root"] == f.archive.root, "wrong recovery root")
+        encrypted = retrieve(record["recovery_root"], f.replicas[1:])
+        check(encrypted.bulletin == f.archive.root, "wrong recovery root")
+        check(encrypted.restore(record["recovery_root"], 3, f.binding.key(3)) ==
+              (result["principal"], 0), "wrong encrypted balance")
         package = restore(f.archive, f.replicas, f.view)
         check(package["entry"] == digest("state", result), "outcome mismatch")
         principal = int(expected["lp"][2])
         check(package["rights"][0]["amount"] == result["principal"] == principal,
               "entry principal mismatch")
-        check(verify_entry(f, public_trials=entry_proofs) is True, "joint proof failed")
+        check(verify_entry(f, pin, public_trials=entry_proofs) is True, "joint proof failed")
         check(encode(f.public["statement"]) == message, "statement changed during proving")
         verified_digest = record["archive_digest"]
         verified_opening = f.opening
 
-    sim = outage(before_disconnect=check_entry, bind=EntryBinding)
+    sim = outage(before_disconnect=check_entry, bind=pin.enroll)
     check(verified_digest == sim.entry.digest, "unverified starting archive")
     vault, keys = sim.vault, sim.holder
     check(vault.base.digest != verified_digest, "missing offline update")
@@ -96,7 +101,7 @@ def run():
     total = int(expected["awards"][3])
     check(grant["amount"] == total and grant["start"] == 4 * DAY, "late award mismatch")
     # The award verifier and both spend proofs must agree on the restored note.
-    verify_claims(grant, keys.view, holder_secret, public_proof, issued.digest, entry_proofs)
+    verify_claims(grant, keys.view, holder_secret, public_proof, issued.digest, entry_proofs, pin.checkpoint)
     partial = int(expected["vested"][expected["days"].index("122")])
     child = vault.spend(opening, grant, authorize(keys, grant, partial), 126 * DAY)
     change = restore(child, sim.replicas, keys.view)
