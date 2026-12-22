@@ -27,6 +27,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "openzeppelin_security"
+version = "4.0.1"
+source = "registry+https://scarbs.xyz/"
+checksum = "sha256:8d99442e02746bce798b02a72a6a8891bcabc11473471dfa003bce89bd3f5f5d"
+dependencies = [
+ "openzeppelin_interfaces",
+]
+
+[[package]]
 name = "openzeppelin_token"
 version = "4.0.1"
 source = "registry+https://scarbs.xyz/"
@@ -52,21 +61,22 @@ name = "sepolia_asset"
 version = "0.1.0"
 dependencies = [
  "openzeppelin_interfaces",
+ "openzeppelin_security",
  "openzeppelin_token",
  "snforge_std",
 ]
 
 [[package]]
 name = "snforge_scarb_plugin"
-version = "0.59.0"
+version = "0.65.0"
 source = "registry+https://scarbs.xyz/"
-checksum = "sha256:871fba677c03b66a1bf40815dac0ab1b385eb1b9be6e6c3cf2ad9788eeb2b6bb"
+checksum = "sha256:1bee8ed34889c052841a3f159d642fc3932394ebbaaa5c38ef51c47f9a0328a8"
 
 [[package]]
 name = "snforge_std"
-version = "0.59.0"
+version = "0.65.0"
 source = "registry+https://scarbs.xyz/"
-checksum = "sha256:3620924fa08bd2d740b2b5b01ef86c8dab3d4b9c2206387c8dbdc8d2ec15133e"
+checksum = "sha256:b37d86670e0713b710e67e647d6619d417690e26837ca11835a3ba9ecc2d0889"
 dependencies = [
  "snforge_scarb_plugin",
 ]
