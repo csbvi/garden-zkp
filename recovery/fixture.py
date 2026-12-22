@@ -1,5 +1,6 @@
 """Disposable encrypted archives for the shared synthetic scenario."""
 import json
+import secrets
 from types import SimpleNamespace
 
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
@@ -25,7 +26,7 @@ def rehearse(*, index=2, bind=None):
     positions = list(holders)
 
     def publish(core, view, outcome):
-        nonlocal entry, accounts, pinned, backups, entry_core
+        nonlocal entry, accounts, pinned, backups, entry_core, encrypted
         views[3] = view
         require(outcome['accepted'] is True and outcome['effective'] == 3*DAY)
         principal = outcome['principal']
@@ -43,14 +44,28 @@ def rehearse(*, index=2, bind=None):
         entry = Archive.publish(bound, accounts, views, replicas, trusted=trusted)
         if binding is not None:
             # Only this opaque hash needs to survive alongside encrypted shares.
-            record = dict(core, recovery_root=str(entry.root), archive_digest=str(entry.digest))
+            encrypted = encrypt_opening(binding, entry.root, positions, [*binding.grants(outcome['fee']), 0])
+            recovery_root = encrypted.root()
+            for replica in replicas:
+                replica.copies[('entry', recovery_root)] = encrypted
+            record = dict(core, recovery_root=str(recovery_root), archive_digest=str(entry.digest))
             entry_core = binding.core(record, int(core['next_root']), outcome)
+            return recovery_root, entry.digest
         return entry.root, entry.digest
 
     entry = accounts = pinned = backups = None
     entry_core = 0
-    binding = bind(tuple(holders)) if bind is not None else None
+    binding = encrypted = None
+    if bind is not None:
+        from proof.authorization import authorize, encrypt_opening, source as operation
+        from proof.roots import public_words
+        seed = secrets.token_hex(32)
+        binding = bind(tuple(holders), signer=operation("public", seed=seed))
     f = intake(archive=publish, index=index, binding=binding)
+    if binding is not None:
+        # The independent member signs once. Never give the seed to the proving driver.
+        words = public_words(f.public['statement'])
+        f.consent = authorize(seed, words, index, positions[2], words[32] - positions[2])
     f.archive, f.replicas = entry, replicas
     f.exit_keys = Keys(spend, recovery, f.view)
     f.opening, f.backups, f.entry_core = pinned, backups, entry_core
