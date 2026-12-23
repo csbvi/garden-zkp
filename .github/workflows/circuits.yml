@@ -129,7 +129,15 @@ jobs:
           sudo swapon /circuits.swap
       - id: compile
         run: python3 -Bu circuits/prove.py compile ${{ matrix.circuit }} "$RUNNER_TEMP/work"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # The setup takes hours, so its keys are saved before anything can fail.
+      - id: keys
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/work/keys
+          key: circuit-keys-${{ steps.compile.outputs.fingerprint }}
+      - run: python3 -Bu circuits/prove.py setup ${{ matrix.circuit }} "$RUNNER_TEMP/work"
+      - if: steps.keys.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/work/keys
           key: circuit-keys-${{ steps.compile.outputs.fingerprint }}
