@@ -1,0 +1,17 @@
+[package]
+name = "daily"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+num-bigint = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+starknet-rust = "=0.20.1"
+vault-kit = { path = "../../kit" }
+vault-model = { path = "../../model" }
+
+[profile.dev]
+opt-level = 1

@@ -4,6 +4,7 @@ pub mod field;
 pub mod jubjub;
 pub mod leaving;
 pub mod poseidon;
+pub mod record;
 pub mod replay;
 pub mod rules;
 pub mod story;

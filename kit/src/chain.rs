@@ -1,0 +1,382 @@
+//! The vault on Starknet: views, history and transactions.
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use serde::{Deserialize, Serialize};
+use starknet_rust::accounts::{
+    Account, AccountError, ConnectedAccount, ExecutionEncoding, SingleOwnerAccount,
+};
+use starknet_rust::core::types::contract::{CompiledClass, SierraClass};
+use starknet_rust::core::types::{
+    AddressFilter, BlockId, BlockTag, Call, ContractClass, EventFilter, ExecuteInvocation,
+    ExecutionResult, Felt, FunctionCall, InvokeTransaction, MaybePreConfirmedBlockWithTxHashes,
+    StarknetError, Transaction, TransactionReceipt, TransactionTrace,
+};
+use starknet_rust::core::utils::{get_contract_address, get_selector_from_name};
+use starknet_rust::macros::felt;
+use starknet_rust::providers::jsonrpc::{HttpTransport, JsonRpcClient};
+use starknet_rust::providers::{Provider, ProviderError, Url};
+use starknet_rust::signers::{LocalWallet, Signer, SigningKey};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::runtime::{Builder, Runtime};
+use vault_model::field::Fr;
+use vault_model::jubjub::Point;
+
+use crate::felts::{fr, Args, Reader};
+use crate::protocol::{Custody, Event, Profile, Status};
+
+/// The network charges older account classes more, and a full close would then
+/// not fit in a transaction.
+const OLDEST_CLASS: (u64, u64) = (1, 7);
+/// The network's public contract for deployments.
+const DEPLOYER: Felt = felt!("0x02ceed65a4bd731034c01113685c831b01c15d7d432f71afb1cf1634b53a2125");
+const LATEST: BlockId = BlockId::Tag(BlockTag::Latest);
+
+/// An account and the key that signs for it.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Key {
+    pub address: Felt,
+    pub key: Felt,
+}
+
+/// One event of the vault, in the order of the chain.
+#[derive(Clone, Debug)]
+pub struct Happened {
+    pub time: u64,
+    pub tx: Felt,
+    pub event: Event,
+}
+
+/// A transaction that succeeded.
+#[derive(Clone, Copy, Debug)]
+pub struct Receipt {
+    pub tx: Felt,
+    pub gas: Gas,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Gas {
+    pub l2: u64,
+    pub l1_data: u64,
+}
+
+/// The network or a contract said no, with its reason.
+#[derive(Debug)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "refused: {}", self.0)
+    }
+}
+impl std::error::Error for Refused {}
+
+pub struct Chain {
+    rpc: JsonRpcClient<HttpTransport>,
+    runtime: Runtime,
+    id: Felt,
+    pub vault: Felt,
+    /// The block of the vault's deployment.
+    first: u64,
+    times: RefCell<HashMap<u64, u64>>,
+}
+
+pub fn call(to: Felt, name: &str, args: Args) -> Call {
+    Call {
+        to,
+        selector: selector(name),
+        calldata: args.0,
+    }
+}
+
+pub fn selector(name: &str) -> Felt {
+    get_selector_from_name(name).expect("ASCII name")
+}
+
+impl Chain {
+    pub fn new(url: &str, vault: Felt, first: u64) -> Result<Self> {
+        let rpc = JsonRpcClient::new(HttpTransport::new(Url::parse(url)?));
+        let runtime = Builder::new_current_thread().enable_all().build()?;
+        let id = runtime.block_on(rpc.chain_id()).context("no network")?;
+        Ok(Self {
+            rpc,
+            runtime,
+            id,
+            vault,
+            first,
+            times: RefCell::default(),
+        })
+    }
+    fn wait<T, E: Into<anyhow::Error>>(&self, f: impl Future<Output = Result<T, E>>) -> Result<T> {
+        self.runtime.block_on(f).map_err(Into::into)
+    }
+    pub fn id(&self) -> Fr {
+        fr(self.id)
+    }
+
+    /// The day on which the vault was deployed.
+    pub fn first_day(&self, length: u64) -> Result<u64> {
+        Ok(self.time(BlockId::Number(self.first))? / length)
+    }
+
+    /// The time of the latest block.
+    pub fn now(&self) -> Result<u64> {
+        self.time(LATEST)
+    }
+    pub fn height(&self) -> Result<u64> {
+        self.wait(self.rpc.block_number())
+    }
+    fn time(&self, block: BlockId) -> Result<u64> {
+        Ok(match self.wait(self.rpc.get_block_with_tx_hashes(block))? {
+            MaybePreConfirmedBlockWithTxHashes::Block(b) => b.timestamp,
+            MaybePreConfirmedBlockWithTxHashes::PreConfirmedBlock(b) => b.timestamp,
+        })
+    }
+
+    pub fn read(&self, contract: Felt, name: &str, args: Args) -> Result<Reader> {
+        let request = FunctionCall {
+            contract_address: contract,
+            entry_point_selector: selector(name),
+            calldata: args.0,
+        };
+        let answer = self.wait(self.rpc.call(request, LATEST));
+        Ok(Reader::new(answer.map_err(readable)?))
+    }
+    pub fn view(&self, name: &str, args: Args) -> Result<Reader> {
+        self.read(self.vault, name, args)
+    }
+    pub fn status(&self) -> Result<Status> {
+        Status::read(&mut self.view("status", Args::new())?)
+    }
+    pub fn custody(&self) -> Result<Custody> {
+        Custody::read(&mut self.view("custody", Args::new())?)
+    }
+    pub fn profile(&self) -> Result<Profile> {
+        Profile::read(&mut self.view("profile", Args::new())?)
+    }
+    /// The keys with which the operators promise a slot.
+    pub fn promise_keys(&self) -> Result<Vec<Point>> {
+        let seat = |slot: u64| {
+            let mut seat = self.view("seat", Args::new().felt(0u64).felt(slot))?;
+            let _address = seat.address()?;
+            seat.point()
+        };
+        (0..3).map(seat).collect()
+    }
+    pub fn is_spent(&self, marker: Fr) -> Result<bool> {
+        self.view("is_spent", Args::new().wide(marker))?.flag()
+    }
+    pub fn deposit_state(&self, number: u64) -> Result<u64> {
+        let mut record = self.view("deposit_record", Args::new().felt(number))?;
+        let _ = (record.address()?, record.number()?, record.number()?);
+        let _target = record.fr()?;
+        record.number()
+    }
+    pub fn balance(&self, token: Felt, account: Felt) -> Result<u64> {
+        let args = Args::new().felt(account);
+        self.read(token, "balance_of", args)?.wide()
+    }
+
+    /// Everything that ever happened to the vault.
+    pub fn history(&self) -> Result<Vec<Happened>> {
+        let filter = EventFilter {
+            from_block: Some(BlockId::Number(self.first)),
+            to_block: Some(LATEST),
+            address: Some(AddressFilter::Single(self.vault)),
+            keys: None,
+        };
+        let (mut out, mut token) = (vec![], None);
+        loop {
+            let page = self.wait(self.rpc.get_events(filter.clone(), token, 1000))?;
+            for e in page.events {
+                let block = e.block_number.context("an event without a block")?;
+                let known = self.times.borrow().get(&block).copied();
+                let time = known.map_or_else(|| self.time(BlockId::Number(block)), Ok)?;
+                self.times.borrow_mut().insert(block, time);
+                if let Some(event) = Event::read(e.keys, e.data)? {
+                    let tx = e.transaction_hash;
+                    out.push(Happened { time, tx, event });
+                }
+            }
+            token = page.continuation_token;
+            if token.is_none() {
+                return Ok(out);
+            }
+        }
+    }
+
+    /// The arguments of each call of the vault's `name` that a transaction made.
+    pub fn arguments(&self, tx: Felt, name: &str) -> Result<Vec<Reader>> {
+        let tx = self.wait(self.rpc.get_transaction_by_hash(tx, None))?;
+        let Transaction::Invoke(InvokeTransaction::V3(tx)) = tx else {
+            bail!("not a transaction of an account");
+        };
+        let mut data = Reader::new(tx.calldata);
+        let mut out = vec![];
+        for _ in 0..data.number()? {
+            let (to, entry) = (data.felt()?, data.felt()?);
+            let args = data.many(Reader::felt)?;
+            if (to, entry) == (self.vault, selector(name)) {
+                out.push(Reader::new(args));
+            }
+        }
+        Ok(out)
+    }
+
+    fn account(&self, who: &Key) -> SingleOwnerAccount<&JsonRpcClient<HttpTransport>, LocalWallet> {
+        let signer = LocalWallet::from(SigningKey::from_secret_scalar(who.key));
+        let (rpc, id) = (&self.rpc, self.id);
+        SingleOwnerAccount::new(rpc, signer, who.address, id, ExecutionEncoding::New)
+    }
+    fn check_class(&self, who: &Key) -> Result<()> {
+        let class = self.wait(self.rpc.get_class_at(LATEST, who.address))?;
+        let ContractClass::Sierra(class) = class else {
+            bail!("account {:#x} has a Cairo 0 class", who.address);
+        };
+        let mut version = Reader::new(class.sierra_program[..2].to_vec());
+        let (major, minor) = (version.number()?, version.number()?);
+        ensure!(
+            (major, minor) >= OLDEST_CLASS,
+            "account {:#x} has a Sierra {major}.{minor} class, and {}.{} is the oldest accepted",
+            who.address,
+            OLDEST_CLASS.0,
+            OLDEST_CLASS.1
+        );
+        Ok(())
+    }
+
+    /// Simulates and sends. `before` receives the nonce and the hash before
+    /// anything leaves this computer, so a caller can look for the transaction
+    /// after a restart. If it is lost, sending again with the same nonce cannot
+    /// make it happen twice.
+    pub fn send(
+        &self,
+        who: &Key,
+        calls: Vec<Call>,
+        nonce: Option<Felt>,
+        before: impl FnOnce(Felt, Felt) -> Result<()>,
+    ) -> Result<Receipt> {
+        self.check_class(who)?;
+        let account = self.account(who);
+        let execution = account.execute_v3(calls);
+        let seen = self.wait(execution.simulate(false, true));
+        let seen = seen.map_err(readable)?;
+        if let TransactionTrace::Invoke(trace) = &seen.transaction_trace {
+            if let ExecuteInvocation::Reverted(why) = &trace.execute_invocation {
+                return Err(Refused(reason(&why.revert_reason)).into());
+            }
+        }
+        let fee = seen.fee_estimation;
+        let nonce = nonce.map_or_else(|| self.wait(account.get_nonce()), Ok)?;
+        // A tenth more than the simulation used.
+        let more = |n: u64| n + n / 10;
+        let prepared = execution
+            .nonce(nonce)
+            .l2_gas(more(fee.l2_gas_consumed))
+            .l2_gas_price(fee.l2_gas_price * 2)
+            .l1_data_gas(more(fee.l1_data_gas_consumed))
+            .l1_data_gas_price(fee.l1_data_gas_price * 2)
+            .l1_gas(more(fee.l1_gas_consumed))
+            .l1_gas_price(fee.l1_gas_price * 2)
+            .tip(0)
+            .prepared()
+            .map_err(|_| anyhow!("incomplete transaction"))?;
+        let hash = prepared.transaction_hash(false);
+        before(nonce, hash)?;
+        self.wait(prepared.send()).map_err(readable)?;
+        self.settled(hash)
+    }
+    pub fn submit(&self, who: &Key, calls: Vec<Call>) -> Result<Receipt> {
+        self.send(who, calls, None, |_, _| Ok(()))
+    }
+
+    /// What became of a transaction, or `None` when the network has not seen it.
+    pub fn outcome(&self, tx: Felt) -> Result<Option<Receipt>> {
+        let found = self.runtime.block_on(self.rpc.get_transaction_receipt(tx));
+        let missing = StarknetError::TransactionHashNotFound;
+        let found = match found {
+            Err(ProviderError::StarknetError(e)) if e == missing => return Ok(None),
+            found => found?.receipt,
+        };
+        if let ExecutionResult::Reverted { reason: why } = found.execution_result() {
+            return Err(Refused(reason(why)).into());
+        }
+        let used = match found {
+            TransactionReceipt::Invoke(r) => r.execution_resources,
+            TransactionReceipt::Declare(r) => r.execution_resources,
+            _ => bail!("not a transaction of an account"),
+        };
+        let gas = Gas {
+            l2: used.l2_gas,
+            l1_data: used.l1_data_gas,
+        };
+        Ok(Some(Receipt { tx, gas }))
+    }
+    fn settled(&self, tx: Felt) -> Result<Receipt> {
+        for _ in 0..600 {
+            if let Some(receipt) = self.outcome(tx)? {
+                return Ok(receipt);
+            }
+            let pause = async { tokio::time::sleep(Duration::from_millis(500)).await };
+            self.runtime.block_on(pause);
+        }
+        bail!("transaction {tx:#x} is not in a block yet")
+    }
+
+    /// Declares a built class unless the network has it. Returns its hash.
+    pub fn declare(&self, who: &Key, sierra: &[u8], casm: &[u8]) -> Result<Felt> {
+        let class: SierraClass = serde_json::from_slice(sierra)?;
+        let casm: CompiledClass = serde_json::from_slice(casm)?;
+        let hash = class.class_hash()?;
+        if self.wait(self.rpc.get_class(LATEST, hash)).is_ok() {
+            return Ok(hash);
+        }
+        let account = self.account(who);
+        let declaration = account.declare_v3(Arc::new(class.flatten()?), casm.class_hash()?);
+        let sent = self.wait(declaration.send()).map_err(readable)?;
+        self.settled(sent.transaction_hash)?;
+        Ok(hash)
+    }
+
+    /// Deploys a declared class at an address that depends only on its class,
+    /// its arguments and `salt`.
+    pub fn deploy(&self, who: &Key, class: Felt, salt: u64, args: Args) -> Result<Felt> {
+        let deployed = get_contract_address(salt.into(), class, &args.0, Felt::ZERO);
+        let request = Args::new()
+            .felt(class)
+            .felt(salt)
+            .felt(false)
+            .felts(&args.0);
+        self.submit(who, vec![call(DEPLOYER, "deploy_contract", request)])?;
+        Ok(deployed)
+    }
+}
+
+fn readable(error: anyhow::Error) -> anyhow::Error {
+    type Failure = AccountError<<LocalWallet as Signer>::SignError>;
+    let from_network = |e: &ProviderError| matches!(e, ProviderError::StarknetError(_));
+    let refused = match error.downcast_ref::<Failure>() {
+        Some(AccountError::Provider(e)) => from_network(e),
+        _ => error.downcast_ref().is_some_and(from_network),
+    };
+    match refused {
+        true => Refused(reason(&format!("{error:?}"))).into(),
+        false => error,
+    }
+}
+
+/// The Cairo messages in a node's long error text, for example `day locked`.
+fn reason(text: &str) -> String {
+    let messages = text.split("('").skip(1);
+    let mut messages: Vec<_> = messages
+        .filter_map(|part| Some(part.split_once("')")?.0))
+        .filter(|m| !["ENTRYPOINT_FAILED", "argent/multicall-failed"].contains(m))
+        .collect();
+    messages.dedup();
+    match messages.is_empty() {
+        true => text.to_string(),
+        false => messages.join(", "),
+    }
+}

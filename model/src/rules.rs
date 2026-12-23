@@ -237,7 +237,35 @@ impl Account {
     }
 }
 
+/// The node a member owns in a catalog.
+pub fn owned(catalog: &[Entry], member: usize) -> Option<usize> {
+    catalog.iter().position(|e| e.owner == member as u64 + 1)
+}
+
 impl Grant {
+    /// A grant of one day, without beneficiary and salt. `amounts` are the
+    /// shares by node and `own` vests over `duration`.
+    pub fn new(
+        catalog: &[Entry],
+        day: u64,
+        settlement: u64,
+        mut amounts: Vec<u64>,
+        own: u64,
+        duration: u64,
+    ) -> Self {
+        amounts.push(own);
+        let mut durations: Vec<_> = catalog.iter().map(|e| e.duration).collect();
+        durations.push(duration);
+        Self {
+            b: Fr::ZERO,
+            day,
+            settlement,
+            paid: 0,
+            salt: Fr::ZERO,
+            durations,
+            amounts,
+        }
+    }
     pub fn granted(&self) -> u128 {
         sum(self.amounts.iter().copied())
     }
@@ -652,7 +680,7 @@ impl Book {
                     all => share(fees[n], a.lp[n], all),
                 };
                 let amounts = (0..shape.nodes).map(part).collect();
-                Some(self.grant(catalog, day, 0, amounts, 0, shape.no_round))
+                Some(Grant::new(catalog, day, 0, amounts, 0, shape.no_round))
             })
             .collect();
         let granted = granted(&out.fees);
@@ -697,29 +725,6 @@ impl Book {
         self.total = to_u64(total - tickets)?;
         out.tickets = to_u64(tickets)?;
         Ok(out)
-    }
-
-    fn grant(
-        &self,
-        catalog: &[Entry],
-        day: u64,
-        settlement: u64,
-        mut amounts: Vec<u64>,
-        own: u64,
-        own_duration: u64,
-    ) -> Grant {
-        amounts.push(own);
-        let mut durations: Vec<_> = catalog.iter().map(|e| e.duration).collect();
-        durations.push(own_duration);
-        Grant {
-            b: Fr::ZERO,
-            day,
-            settlement,
-            paid: 0,
-            salt: Fr::ZERO,
-            durations,
-            amounts,
-        }
     }
 
     /// Takes money for a correction. It stays outside the total until the
@@ -785,7 +790,7 @@ impl Book {
         let backing: Vec<_> = (0..shape.nodes)
             .map(|n| sum((0..members).map(|m| lp(m, n))))
             .collect();
-        let owned = |m: usize| day.catalog.iter().position(|e| e.owner == m as u64 + 1);
+        let owned = |m: usize| owned(&day.catalog, m);
         let payback = |m: usize| match owned(m) {
             Some(n) if backing[n] > 0 => share(gross(m), day.catalog[n].payback, 10_000),
             _ => 0,
@@ -804,7 +809,15 @@ impl Book {
                 let shares = (0..shape.nodes).map(part).collect();
                 let days = owned(m).map_or(shape.no_round, |n| day.catalog[n].duration);
                 let own = gross(m) - payback(m);
-                Some(self.grant(&day.catalog, d.day, d.number + 1, shares, own, days))
+                let settlement = d.number + 1;
+                Some(Grant::new(
+                    &day.catalog,
+                    d.day,
+                    settlement,
+                    shares,
+                    own,
+                    days,
+                ))
             })
             .collect();
         let used = sum((0..members).map(gross));

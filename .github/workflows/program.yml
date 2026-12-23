@@ -1,0 +1,109 @@
+name: Daily program
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/program.yml
+      - circuits/**
+      - kit/**
+      - model/**
+      - operator/daily/**
+      - protocol/v1/**
+      - src/**
+      - Scarb.*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: program-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [kit, operator/daily]
+    name: rust ${{ matrix.folder }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt,clippy
+      - run: cargo +1.96.0 fmt --check
+      - run: cargo +1.96.0 clippy --locked --all-targets -- -D warnings
+      - run: cargo +1.96.0 test --locked
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [contracts, keys, close_small, collect_small, exit_small, challenge_small, award_small]
+    name: build ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --prefix circuits
+      - run: echo "$PWD/circuits/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: bash circuits/tools.sh
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: bash scripts/ci-tools.sh cairo
+      - run: python -m pip install 'garaga==2.0.0'
+      - id: compile
+        if: matrix.part != 'contracts'
+        run: python3 -Bu circuits/prove.py compile ${{ matrix.part }} "$RUNNER_TEMP/built/${{ matrix.part }}"
+      - if: matrix.part != 'contracts'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/built/${{ matrix.part }}/keys
+          key: circuit-keys-${{ steps.compile.outputs.fingerprint }}
+      - run: python3 -Bu operator/daily/build.py "$RUNNER_TEMP/built" ${{ matrix.part }}
+      - run: rm -rf "$RUNNER_TEMP"/built/*/*.r1cs "$RUNNER_TEMP"/built/*/target
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: built-${{ matrix.part }}
+          path: ${{ runner.temp }}/built
+          retention-days: 3
+
+  story:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: bash circuits/tools.sh
+      - run: bash operator/daily/tools.sh "$RUNNER_TEMP/bin"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install 'garaga==2.0.0'
+      - run: rustup toolchain install 1.96.0 --profile minimal
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: ${{ runner.temp }}/built
+          merge-multiple: true
+      - run: bash operator/daily/story.sh "$RUNNER_TEMP/built"
+      - if: failure()
+        run: tail -c 20000 "$RUNNER_TEMP/story.log"

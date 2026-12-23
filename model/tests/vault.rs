@@ -1,5 +1,6 @@
 use vault_model::encoding::*;
 use vault_model::field::{big, fr};
+use vault_model::record;
 use vault_model::rules::*;
 use vault_model::story::{Ask, World, FIRST_DAY};
 use vault_model::vault::*;
@@ -216,4 +217,42 @@ fn enrolments_go_before_waiting_key_changes() {
     };
     assert_eq!(served(w.close("second", Today::default())), [3, 4]);
     assert_eq!(served(w.close("third", Today::default())), [2, 1]);
+}
+
+#[test]
+fn members_read_back_what_a_close_writes() {
+    let mut w = World::new(&Settings::compact(), 2);
+    for m in w.members.clone() {
+        w.vault.keys_changed(m.leaf()).unwrap();
+    }
+    let deposits = (0..2).map(|m| w.deposit(m, 5_000_000)).collect();
+    let today = Today {
+        deposits,
+        ..Today::default()
+    };
+    w.close("deposits", today);
+    let ask = Ask {
+        who: 1,
+        action: WITHDRAW,
+        amount: 2_000_000,
+        recipient: fr(77u64),
+        ..Ask::default()
+    };
+    let slots = vec![None, w.place(ask)];
+    let today = Today {
+        slots,
+        ..Today::default()
+    };
+    let b = w.close("withdrawal", today).bulletin;
+    let key = [w.vault.holding(1).unwrap().seal.key, b.attempt];
+    let cipher = b.records[1].as_ref().unwrap();
+    let seen = record::open(&w.vault.shape, cipher, key, 2, 1).unwrap();
+    assert_eq!((seen.cash, seen.lp), (3_000_000, vec![0; 3]));
+    assert_eq!(seen.orders[0], None);
+    let done = seen.orders[1].as_ref().unwrap();
+    assert_eq!(
+        (done.reason, done.amount, done.other),
+        (0, 2_000_000, fr(77u64))
+    );
+    assert!(record::open(&w.vault.shape, cipher, key, 2, 2).is_err());
 }

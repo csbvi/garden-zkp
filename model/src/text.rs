@@ -27,6 +27,27 @@ impl Text for BigUint {
     }
 }
 
+impl Text for usize {
+    fn write(&self) -> Value {
+        (*self).into()
+    }
+    fn read(value: &Value) -> Option<Self> {
+        value.as_u64()?.try_into().ok()
+    }
+}
+
+impl<A: Text, B: Text> Text for (A, B) {
+    fn write(&self) -> Value {
+        vec![self.0.write(), self.1.write()].into()
+    }
+    fn read(value: &Value) -> Option<Self> {
+        match &value.as_array()?[..] {
+            [a, b] => Some((A::read(a)?, B::read(b)?)),
+            _ => None,
+        }
+    }
+}
+
 impl<T: Text> Text for Vec<T> {
     fn write(&self) -> Value {
         self.iter().map(T::write).collect()

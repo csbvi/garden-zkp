@@ -251,11 +251,13 @@ impl Placed {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Deposit {
     pub amount: u64,
+    #[serde(with = "text")]
     pub target: Fr,
     /// Position and salt, when the operators can open the target.
+    #[serde(with = "text")]
     pub opening: Option<(usize, Fr)>,
 }
 
@@ -276,13 +278,14 @@ impl Posted {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Today {
     pub catalog: Vec<Entry>,
     pub funding: u64,
     pub deposits: Vec<Deposit>,
     /// `None` is an empty slot. Ignored on a missed day.
     pub slots: Vec<Option<Placed>>,
+    #[serde(with = "text")]
     pub forced: Vec<(usize, Fr)>,
     pub decisions: Vec<Posted>,
     pub missed: bool,

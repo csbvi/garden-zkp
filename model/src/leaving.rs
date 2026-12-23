@@ -63,6 +63,13 @@ pub struct Holding {
     pub seal: Seal,
 }
 
+impl Holding {
+    pub fn leaf(&self, index: usize) -> Fr {
+        let (a, s) = (&self.account, &self.seal);
+        account(index as u64, s.b, s.key, a.cash, &a.lp, s.salt).hash()
+    }
+}
+
 /// An exit or a forced exit request.
 #[derive(Clone, Debug)]
 pub struct Left {
@@ -161,11 +168,7 @@ impl Public {
         let left = u64::try_from(left).map_err(|_| "amount above 64 bits")?;
         let left = left.checked_sub(amount).ok_or("amount")?;
         let marker = mark_account(m.nk, self.sequence).hash();
-        let note = (left > 0).then(|| Note::Balance {
-            b: m.b(),
-            amount: left,
-            salt: remainder_salt(m.nk, marker).hash(),
-        });
+        let note = Right::Balance(left).kept(m.b(), remainder_salt(m.nk, marker).hash());
         let mut public = self.exit(1, clock, &[marker], amount, to);
         public.ledger = self.ledger();
         public.sequence = self.sequence;
@@ -185,20 +188,10 @@ impl Public {
         let ended = clock / self.settings.get("clock.day");
         let left = take(&held, amount, ended, self.shape.exit_notes)?;
         let markers: Vec<_> = rights.iter().map(|r| r.1.marker(m, self.ctx)).collect();
-        let kept = left.into_iter().zip(&markers).map(|(right, marker)| {
-            let salt = remainder_salt(m.nk, *marker).hash();
-            match right {
-                Right::Grant(g) if g.granted() > g.paid.into() => {
-                    Some(Note::Grant(Grant { salt, ..g }))
-                }
-                Right::Balance(amount) if amount > 0 => Some(Note::Balance {
-                    b: m.b(),
-                    amount,
-                    salt,
-                }),
-                _ => None,
-            }
-        });
+        let kept = left
+            .into_iter()
+            .zip(&markers)
+            .map(|(right, marker)| right.kept(m.b(), remainder_salt(m.nk, *marker).hash()));
         let mut public = self.exit(2, clock, &markers, amount, to);
         public.notes = self.note_root();
         self.leave(m, public, kept.collect(), None, rights)
@@ -422,7 +415,26 @@ fn texts(values: &[u64]) -> Value {
     values.iter().map(u64::to_string).collect()
 }
 
+impl Right {
+    /// The note for what an exit left of this right, if anything.
+    pub fn kept(self, b: Fr, salt: Fr) -> Option<Note> {
+        let note = match self {
+            Self::Grant(g) => Note::Grant(Grant { salt, ..g }),
+            Self::Balance(amount) => Note::Balance { b, amount, salt },
+        };
+        (note.worth() > 0).then_some(note)
+    }
+}
+
 impl Note {
+    /// What the note can still pay, now or later.
+    pub fn worth(&self) -> u64 {
+        match self {
+            // Every grant is part of a pot or a fee, so it fits.
+            Self::Grant(g) => (g.granted() - u128::from(g.paid)) as u64,
+            Self::Ticket { amount, .. } | Self::Balance { amount, .. } => *amount,
+        }
+    }
     /// The single-use marker that spends this note.
     pub fn marker(&self, m: &Member, ctx: Fr) -> Fr {
         mark(m.nk, self.record(ctx).hash()).hash()

@@ -13,6 +13,8 @@ Garden ZKP is an experimental Cairo vault for a fixed-supply test token. Only [T
 | [Version 1](protocol/v1/README.md) | The specification: records, proofs, vault rules and settings. |
 | [Version 1 circuits](circuits/README.md) | The daily close, the member proofs and the late award, with their tests. |
 | [Contracts](protocol/contracts.md) | The version 1 vault and its proof router, with a stand-in verifier until the circuits are ready. |
+| [Daily program](operator/daily/README.md) | A vault's whole life with real proofs on a local network, from the first enrolment to everyone's exit. |
+| [Member tool](kit/README.md) | What a member runs: orders, balance, payments and leaving with only a backup and an archive. |
 | [Joint witness](operator/witness/README.md) | Three operators computing one day's private values together. An experiment, not used by the vault yet. |
 
 A passing workflow does not establish censorship resistance, anonymity, security against an active operator, long-term availability or suitability for real value. Any two of the three operators can reconstruct private inputs. Token transfers show the amount, timing and participants. Keep all keys, archives, private inputs and proof setup material out of version control and logs.
