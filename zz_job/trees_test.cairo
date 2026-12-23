@@ -47,7 +47,7 @@ fn model_set_key() {
     model().set_key(77, words(8).span());
 }
 #[test]
-fn model_publish() {
+fn model_publish_fields() {
     model().publish(small(72).span());
 }
 #[test]

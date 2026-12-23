@@ -10,12 +10,21 @@ def declare(s,n,cls,cch):
     c={k:cls[k] for k in ("sierra_program","contract_class_version","entry_points_by_type")}; c["abi"]=cls["abi"] if isinstance(cls["abi"],str) else json.dumps(cls["abi"])
     return dict(BASE,type="DECLARE",sender_address=hex(s),nonce=hex(n),contract_class=c,compiled_class_hash=cch,signature=["0x0","0x0"])
 def simulate(node,txs): return rpc(node,"simulateTransactions",["latest",txs,["SKIP_VALIDATE","SKIP_FEE_CHARGE"]])
-def senders(node=1,want=5):
-    h=rpc(node,"blockNumber",[])["result"]; seen={}
-    for b in range(h-1,h-40,-1):
-        for t in rpc(node,"getBlockWithTxs",[{"block_number":b}])["result"]["transactions"]:
+def version(node,s):
+    """Sierra version of the account's class. A Cairo 0 class has none and counts as 0.0.0."""
+    p=rpc(node,"getClassAt",["latest",hex(s)])["result"].get("sierra_program")
+    return tuple(int(x,16) for x in p[:3]) if isinstance(p,list) else (0,0,0)
+def senders(node=2,want=5,blocks=400):
+    """Recent callers, grouped by whether their account class is charged in Sierra gas (1.7.0 or newer)."""
+    h=rpc(node,"blockNumber",[])["result"]; seen=set(); out={"new":[],"old":[]}
+    for b in range(h-1,h-blocks,-1):
+        for t in rpc(node,"getBlockWithTxs",[{"block_number":b}]).get("result",{}).get("transactions",[]):
             c=t.get("calldata") or []
-            if t["type"]=="INVOKE" and t["version"]=="0x3" and len(c)>4 and int(c[0],16)==1 and int(c[3],16)+4==len(c): seen[int(t["sender_address"],16)]=1
-        if len(seen)>=want: break
-    return list(seen)
+            if t["type"]!="INVOKE" or t["version"]!="0x3" or len(c)<=4 or int(c[0],16)!=1 or int(c[3],16)+4!=len(c): continue
+            s=int(t["sender_address"],16)
+            if s in seen: continue
+            seen.add(s); v=version(node,s); g=out["new" if v>=(1,7,0) else "old"]
+            if len(g)<want: g.append((s,".".join(map(str,v))))
+        if min(map(len,out.values()))>=want: break
+    return out
 def nonce(node,s): return int(rpc(node,"getNonce",["latest",hex(s)])["result"],16)

@@ -101,18 +101,22 @@ def simulate(tests, words, proof, one):
     _, h, c = load("TestAsset")
     if (h, c) != (TOKEN_CLASS, TOKEN_CASM): raise RuntimeError("the live token class was not reproduced")
     print("live token class and compiled class hashes reproduced")
-    built = {n: load(n) for n in ("Groth16VerifierBN254", "EntryVerifier", "GardenVault", "CheckpointReader", "N1Groth16VerifierBN254")}
+    built = {n: load(n) for n in ("Groth16VerifierBN254", "EntryVerifier", "GardenVault", "CheckpointReader", "N1Groth16VerifierBN254", "Model")}
     UDC = 0x41a78e741e5af2fec34b695679bc6891742439f7afb8484ecd7766661ad02bf
     def deploy(h, args, salt):
         return (UDC, sel("deployContract"), [h, salt, 0, len(args), *args]), compute_address(class_hash=h, constructor_calldata=args, salt=salt, deployer_address=0)
     accounts = sim.senders()
-    print("candidate accounts", len(accounts))
-    def go(label, make, reverts=None):
+    print("candidate accounts", {k: sorted(v for _, v in g) for k, g in accounts.items()})
+    def both(label, make, reverts=None):
+        """An account class older than Sierra 1.7.0 makes the node charge the whole call in Cairo steps."""
+        for group in ("new", "old"):
+            with step(f"simulate {label}, {group} account"): go(label, make, reverts, group)
+    def go(label, make, reverts=None, group="new"):
         """Simulate one batch without signatures. Try other public accounts before giving up."""
         problem = "no account"
         # The accounts belong to other people. Keep them out of the public log.
         clean = lambda x: re.sub(r"(contract address: |at address )0x[0-9a-f]+", r"\1(omitted)", str(x))
-        for account in accounts:
+        for account, version in accounts[group]:
             txs = make(account); start = rpc.rpc(2, "getNonce", ["latest", hex(account)])
             if "result" not in start: problem = clean(start)[:300]; continue
             for i, t in enumerate(txs): t["nonce"] = hex(int(start["result"], 16) + i)
@@ -123,7 +127,7 @@ def simulate(tests, words, proof, one):
             if any(revs[:-1]) or not expected: problem = clean(revs)[-900:]; print("SIM", label, "retry:", problem[-500:], flush=True); continue
             for t, x, rev in zip(txs, r["result"], revs):
                 f = x["fee_estimation"]; g = lambda k: int(f[k], 16)
-                print("SIM", label, t["type"], "calldata", len(t.get("calldata", [])), "l2", g("l2_gas_consumed"), "l1data", g("l1_data_gas_consumed"), "price", g("l2_gas_price"), "fee_STRK", g("overall_fee")/1e18, "reverted", clean(rev)[-120:] if rev else None, flush=True)
+                print("SIM", label, "account", version, t["type"], "calldata", len(t.get("calldata", [])), "l2 used", (x["transaction_trace"].get("execution_resources") or {}).get("l2_gas"), "estimate", g("l2_gas_consumed"), "l1data", g("l1_data_gas_consumed"), "price", g("l2_gas_price"), "fee_STRK", g("overall_fee")/1e18, "reverted", clean(rev)[-120:] if rev else None, flush=True)
             return
         raise RuntimeError(label + ": " + problem)
     dec = lambda a, n: sim.declare(a, 0, built[n][0], hex(built[n][2]))
@@ -135,10 +139,18 @@ def simulate(tests, words, proof, one):
     ncall, single = deploy(nh, [], 11)
     bad = words[:]; bad[20] ^= 1
     check = lambda a, w: [dec(a, "Groth16VerifierBN254"), dec(a, "EntryVerifier"), sim.invoke(a, 0, [call]), sim.invoke(a, 0, [(adapter, sel("verify"), [53, *w, len(proof), *proof])])]
-    with step("simulate 53-input proof"): go("verify53", lambda a: check(a, words))
+    both("verify53", lambda a: check(a, words))
     with step("simulate altered statement"): go("altered53", lambda a: check(a, bad), reverts="entry mismatch")
-    with step("simulate one-input proof"):
-        go("verify1", lambda a: [dec(a, "N1Groth16VerifierBN254"), sim.invoke(a, 0, [ncall]), sim.invoke(a, 0, [(single, sel("verify_groth16_proof_bn254"), [len(one), *one])])])
+    proof1 = (single, sel("verify_groth16_proof_bn254"), [len(one), *one])
+    both("verify1", lambda a: [dec(a, "N1Groth16VerifierBN254"), sim.invoke(a, 0, [ncall]), sim.invoke(a, 0, [proof1])])
+    # Whole v1 calls, modelled: the statement's hashes, the note-tree append and one proof check.
+    mcall, model = deploy(built["Model"][1], [], 13)
+    chain = lambda n: (model, sel("chain"), [n, *(v for i in range(n) for v in (secrets.randbits(128), secrets.randbits(125)))])
+    append = (model, sel("append"), [secrets.randbits(128), secrets.randbits(125)])
+    for label, calls in (("model full seal", [chain(123), append, proof1]), ("model quiet seal", [chain(26), append, proof1]),
+                         ("model exit with remainder", [chain(20), append, proof1]), ("model late award", [chain(12), append, proof1]),
+                         ("model key change", [chain(22), proof1]), ("model collect", [chain(6), proof1])):
+        both(label, lambda a, calls=calls: [dec(a, "N1Groth16VerifierBN254"), sim.invoke(a, 0, [ncall]), dec(a, "Model"), sim.invoke(a, 0, [mcall]), sim.invoke(a, 0, calls)])
     with step("simulate vault deployment"):
         go("vault", lambda a: [dec(a, "EntryVerifier"), sim.invoke(a, 0, [call]), dec(a, "GardenVault"), sim.invoke(a, 0, [vcall]), sim.invoke(a, 0, [(vault, sel("custody"), [])])])
 
@@ -156,17 +168,17 @@ def quick():
         build(base, "small")
     if base is None: return
     felts = lambda n: [int(x, 16) for x in (tests / n).read_text().split()]
+    p = copies["trees"]
+    with step("tree model build"):
+        shutil.copyfile(HERE / "trees.cairo", p / "src/trees.cairo"); shutil.copyfile(HERE / "trees_test.cairo", p / "tests/trees_test.cairo")
+        with (p / "src/lib.cairo").open("a") as f: f.write("pub mod trees;\n")
+        (p / "tests/lib.cairo").write_text("mod trees_test;\n")
+        build(p, "trees")
     if "simulation" in PARTS:
         with step("simulation"): simulate(tests, words, felts("proof0.txt"), felts("proofn1.txt"))
     if "encoding" in PARTS:
-        p = copies["trees"]
-        with step("tree model build"):
-            shutil.copyfile(HERE / "trees.cairo", p / "src/trees.cairo"); shutil.copyfile(HERE / "trees_test.cairo", p / "tests/trees_test.cairo")
-            with (p / "src/lib.cairo").open("a") as f: f.write("pub mod trees;\n")
-            (p / "tests/lib.cairo").write_text("mod trees_test;\n")
-            build(p, "trees")
         for test, selector in (("model_chain_raw", "chain"), ("model_chain_packed", "chain"), ("model_pack", "pack"), ("model_append", "append"),
-                               ("model_set_key", "set_key"), ("model_publish", "publish"), ("model_publish_packed", "publish_packed")):
+                               ("model_set_key", "set_key"), ("model_publish_fields", "publish"), ("model_publish_packed", "publish_packed")):
             with step(test): report(p, test, selector)
         p = copies["inputs"]
         with step("input count build"):
