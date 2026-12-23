@@ -5,61 +5,141 @@
 const { createHash } = require("node:crypto");
 const { rmSync } = require("node:fs");
 const { compile, calculator } = require("./build.cjs");
-const { H } = require("./crypto.cjs");
-const { close, places, MIN_ORDER } = require("./day.cjs");
+const { H, W } = require("./crypto.cjs");
+const { close, places, grantNote, MIN_ORDER, U64 } = require("./day.cjs");
 const { story } = require("./story.cjs");
 const { small, mains } = require("../sizes.cjs");
 
 // These hold in every day a vault can produce, so only the other side is a lie.
 const FIXED = ["enrolment activates", "forced exit is processed", "sender has a key", "recipient has a key"];
 
-// Orders that break exactly one rule, made by hand so that none is left to
-// chance. In each, the day would go on differently if that rule were ignored.
-// A change returns false when the day does not allow the case yet.
+// Every way to break one rule about an order, made by hand so that none is left
+// to chance: a kind of order that passes, and the change that breaks the rule. The
+// day would go on differently if that rule alone were ignored. A change returns
+// false when the day does not allow the case yet.
 const B = Math.ceil(Math.log2(places(small)));
-const point = (order, slot, person) => {
+const set = change => order => { Object.assign(order, change); };
+// Turns a withdrawal into a seed or an entry of a node with terms made for it.
+const buy = (action, backed, entry = {}, rest = {}) => (order, slot, { catalog, terms, backed: has }) => {
+    const node = catalog.findIndex((_, n) => has(n) === backed), member = Number(order.index) + 1;
+    if (node < 0 || order.amount < MIN_ORDER) return false;
+    Object.assign(catalog[node], { owner: member, seeder: member, round: 1, fee: 1000, phase: 1, ...entry });
+    const recipient = action === 1n ? order.index : 0n;
+    Object.assign(order, { action, node: BigInt(node), round: 1n, terms: terms(node), recipient, ...rest });
+    if (action === 1n) slot.second = slot.signer;
+};
+// A seed whose node belongs to someone else, or that names someone else.
+const seedWith = (find, owns, signs) => (order, slot, scene) => {
+    const person = find(scene)[0];
+    if (!person || buy(1n, false, owns ? { owner: person.index + 1 } : {})(order, slot, scene) === false) return false;
     order.recipient = BigInt(person.index);
     slot.second = person;
+    slot.damageSecond = !signs;
 };
-// Turns a withdrawal into a seed or an entry, for the first node that fits.
-const buy = (action, fits) => (order, slot, { people, catalog, terms, backed }) => {
-    const n = catalog.findIndex((entry, n) => entry.owner && fits(entry, backed(n), order));
-    if (n < 0 || order.amount < MIN_ORDER) return false;
-    Object.assign(order, { action, node: BigInt(n), round: BigInt(catalog[n].round), terms: terms(n), recipient: 0n });
-    if (action === 1n) point(order, slot, people[catalog[n].owner - 1]);
-};
-const seeds = (entry, order) => entry.seeder === Number(order.index) + 1;
+const [SEED, REDEEM, TRANSFER, CLAIM, WITHDRAW] = [1n, 3, 4, 5, 6], ENTER = 2n;
 const HAND = {
+    // Orders that pass, and orders of nobody.
+    "action 1": { action: WITHDRAW, change: buy(SEED, false) },
+    "action 2": { action: WITHDRAW, change: buy(ENTER, true) },
+    "action 3": { action: REDEEM },
+    "action 4": { action: TRANSFER },
+    "action 5": { action: CLAIM },
+    "action 6": { action: WITHDRAW },
+    "two orders": { action: WITHDRAW, twice: true, change: (order, _, { account }) => {
+        if (account.cash < 2n) return false;
+        order.amount = 1n;
+    } },
+    "sender past the last position": { action: WITHDRAW, change: set({ index: BigInt(small.M) }) },
+    "sender that is no small number": { action: WITHDRAW, change: set({ index: 1n << 200n }) },
+
+    "action is known: no": { action: WITHDRAW, change: set({ action: 7n }) },
     // Only a member who is active after the close reads the reason, so one who joins today.
-    "sender is active: no": { action: 6, change: (order, slot, { joining: [person] }) => {
+    "sender is active: no": { action: WITHDRAW, change: (order, slot, { waiting: [person], vault, day }) => {
         if (!person) return false;
         Object.assign(order, { index: BigInt(person.index), epoch: person.epoch });
         slot.signer = person;
+        day.refresh = day.refresh.map((_, i) => i ? null : vault.keys[person.index]);
     } },
-    "amount is small: no": { action: 6, change: order => { order.amount = 1n << 64n; } },
-    "node exists: no": { action: 3, change: order => {
-        Object.assign(order, { node: BigInt(small.N), round: 0n, terms: 0n });
+    "epoch is current: no": { action: WITHDRAW, change: order => { order.epoch += 1n; } },
+    "sender signed: no": { action: WITHDRAW, change: (_, slot) => { slot.damage = ([x, y, S]) => [x, y, S + 1n]; } },
+
+    "day is today: no": { action: WITHDRAW, change: order => { order.day += 1n; } },
+    "number is small: no": { action: WITHDRAW, change: set({ number: U64 }) },
+    "number is higher: no": { action: WITHDRAW, change: set({ number: 0n }) },
+
+    "amount is small: no": { action: WITHDRAW, change: set({ amount: U64 }) },
+    "amount is enough: no": { action: WITHDRAW, change: buy(SEED, false, {}, { amount: MIN_ORDER - 1n }) },
+    "fee is above zero: no": { action: WITHDRAW, change: buy(ENTER, true, { fee: 0 }) },
+    "LP is above zero: no": { action: WITHDRAW, change: buy(ENTER, true, { fee: 10000 }) },
+    "minimum is met: no": { action: WITHDRAW, change: buy(SEED, false, {}, { minimum: U64 - 1n }) },
+    "no minimum: no": { action: WITHDRAW, change: set({ minimum: 1n }) },
+
+    "node exists: no": { action: REDEEM, change: set({ node: BigInt(small.N), round: 0n, terms: 0n }) },
+    "round matches: no": { action: REDEEM, change: order => { order.round += 1n; } },
+    "terms match: no": { action: REDEEM, change: order => { order.terms += 1n; } },
+    "no node: no": { action: WITHDRAW, change: set({ node: 1n }) },
+    "no round: no": { action: WITHDRAW, change: set({ round: 1n }) },
+    "no terms: no": { action: WITHDRAW, change: set({ terms: 1n }) },
+
+    "seed, round is open: no": { action: WITHDRAW, change: buy(SEED, false, { phase: 2 }) },
+    "seed, sender is the seeder: no": { action: WITHDRAW, change: buy(SEED, false, { seeder: 0 }) },
+    "seed, node has no LP: no": { action: WITHDRAW, change: buy(SEED, true) },
+    "seed, first today: no": { action: WITHDRAW, twice: true, change: buy(SEED, false) },
+    "enter, round is open: no": { action: WITHDRAW, change: buy(ENTER, true, { phase: 2 }) },
+    "enter, node has LP: no": { action: WITHDRAW, change: buy(ENTER, false) },
+
+    "recipient is active: no": { action: WITHDRAW, change: seedWith(scene => scene.waiting, true, true) },
+    "recipient signed: no": { action: WITHDRAW, change: seedWith(scene => scene.others, true, false) },
+    "recipient signed: yes": { action: WITHDRAW, change: seedWith(scene => scene.others, true, true) },
+    "seed, recipient owns the node: no": { action: WITHDRAW, change: seedWith(scene => scene.others, false, true) },
+    "no recipient: no": { action: REDEEM, change: set({ recipient: 1n }) },
+
+    "enough cash: no": { action: WITHDRAW, change: (order, _, { account }) => { order.amount = account.cash + 1n; } },
+    "enough LP: no": { action: REDEEM, change: (order, _, { account }) => {
+        order.amount = account.lp[order.node] + 1n;
     } },
-    "seed, sender is the seeder: no": { action: 6, change: buy(1n, (entry, backed, order) =>
-        entry.phase === 1 && !backed && !seeds(entry, order)) },
-    "seed, node has no LP: no": { action: 6, change: buy(1n, (entry, backed, order) =>
-        entry.phase === 1 && backed && seeds(entry, order)) },
-    "enter, round is open: no": { action: 6, change: buy(2n, (entry, backed) => entry.phase === 2 && backed) },
-    "enter, node has LP: no": { action: 6, change: buy(2n, (entry, backed) => entry.phase === 1 && !backed) },
-    "recipient is active: no": { action: 4, hold: true, change: (order, slot, { waiting: [person] }) => {
-        if (!person) return false;
-        point(order, slot, person);
+
+    "claim, position in range: no": { action: CLAIM, change: (_, slot) => {
+        slot.position += 1n << BigInt(B + small.T);
     } },
-    "recipient signed: no": { action: 4, change: (order, slot) => {
-        if (order.recipient === order.index) return false;
-        slot.damageSecond = true;
+    "claim, note is there: no": { action: CLAIM, change: (order, slot, { vault }) => {
+        slot.grant.salt += 1n;
+        order.note = grantNote(vault.ctx, slot.grant);
     } },
-    "seed, recipient owns the node: no": { action: 1, change: (order, slot, { active }) => {
-        const other = active.find(person => BigInt(person.index) !== order.recipient);
-        if (!other) return false;
-        point(order, slot, other);
+    "claim, order names the note: no": { action: CLAIM, change: order => { order.note += 1n; } },
+    // Someone who holds the note and secret of another member.
+    "claim, note is the sender's: no": { action: WITHDRAW, change: (order, slot, scene) => {
+        const { others, grants, available, owner, vault } = scene;
+        const item = grants.find(({ grant, spent }) =>
+            !spent && others.includes(owner(grant)) && available(grant) > 0n);
+        if (!item) return false;
+        Object.assign(slot, { grant: structuredClone(item.grant), position: item.position, nk: owner(item.grant).nk });
+        Object.assign(order, { action: 5n, note: grantNote(vault.ctx, item.grant), amount: 1n, recipient: 0n });
     } },
-    "claim, position in range: no": { action: 5, change: (order, slot) => { slot.position += 1n << BigInt(B + small.T); } },
+    "claim, marker key is the owner's: no": { action: CLAIM, change: (_, slot) => { slot.nk += 1n; } },
+    "claim, enough vested: no": { action: CLAIM, change: (order, slot, { available }) => {
+        order.amount = available(slot.grant) + 1n;
+    } },
+    "no note: no": { action: WITHDRAW, change: set({ note: 1n }) },
+
+    "claim, marker is unspent: no": { action: CLAIM, change: (order, slot, { vault }) => {
+        vault.spent.add(W("MARK", slot.nk, order.note));
+    } },
+    "claim, marker is not repeated: no": { action: CLAIM, twice: true },
+    "destination is short: no": { action: WITHDRAW, change: set({ recipient: 1n << 251n }) },
+    "destination is not zero: no": { action: WITHDRAW, change: set({ recipient: 0n }) },
+    "destination is not the vault: no": { action: WITHDRAW, change: (order, _, { vault }) => {
+        order.recipient = vault.vault;
+    } },
+    "destination is not the asset: no": { action: WITHDRAW, change: (order, _, { vault }) => {
+        order.recipient = vault.asset;
+    } },
+
+    "round has ended: yes": { action: REDEEM, change: (order, _, { account, catalog, terms }) => {
+        if (account.lp[order.node] < 2n) return false;
+        catalog[order.node].phase = 3;
+        Object.assign(order, { amount: 1n, terms: terms(Number(order.node)) });
+    } },
 };
 const TRIES = 3;
 const [part, of] = process.argv.length > 2 ? process.argv.slice(2).map(Number) : [0, 1];
@@ -70,8 +150,9 @@ async function run() {
     const accepts = async input => await machine.witness(input) !== null;
     console.log(`${circuit.constraints} constraints`);
 
-    // Stories go on until there are enough days and every condition has been
-    // seen both ways, and every outcome of an order.
+    // Every condition must be seen both ways, and every outcome of an order. The
+    // cases made by hand see to that for the rules about orders, and the rest is
+    // common on random days.
     const days = [], reasons = {}, names = new Set();
     const outcomes = [...[...Array(6).keys()].map(i => `action ${i + 1}`),
         ...[...Array(9).keys()].map(i => `reason ${i + 1}`), "empty",
@@ -97,19 +178,21 @@ async function run() {
             else if (!entry.vault.ledger.accounts[index].active) count("inactive sender");
         }
     };
-    const made = new Map();
-    for (const [name, hand] of Object.entries(HAND)) {
-        let last;
-        for (const entry of story(small, name, 90, hand)) last = entry;
-        if (!hand.done) throw new Error(`no member could make the order for "${name}"`);
-        await take(last, name);
-        made.set(name, last);
+    const made = new Map(), cases = new Map(Object.entries(HAND));
+    for (let s = 0; days.length - made.size < 200; s++) {
+        for (const entry of story(small, `close ${s}`, 40, cases)) {
+            await take(entry, entry.name ?? `story ${s}`);
+            if (!entry.name) continue;
+            made.set(entry.name, entry);
+            if (entry.name.includes(": ") ? !entry.result.seen.has(entry.name)
+                : /^(action|two)/.test(entry.name) && !entry.result.results.every(x => x.accepted || x.given.empty)) {
+                throw new Error(`the day for "${entry.name}" does not show it`);
+            }
+        }
     }
-    for (let s = 0; days.length < 200 || missing().length; s++) {
-        if (s === 40) throw new Error(`never seen, or only this way: ${missing().join(", ")}`);
-        for (const entry of story(small, `close ${s}`, s % 3 ? 12 : 30)) await take(entry, `story ${s}`);
-    }
-    console.log(`${days.length} days made, this part accepted`, JSON.stringify(reasons));
+    if (cases.size) throw new Error(`no day allowed ${[...cases.keys()].join(", ")}`);
+    if (missing().length) throw new Error(`never seen, or only one way: ${missing().join(", ")}`);
+    console.log(`${days.length} days made, ${made.size} of them by hand, this part accepted`, JSON.stringify(reasons));
 
     // Each condition the wrong way and each value wrong, on days where it matters.
     const idle = [];
@@ -121,7 +204,8 @@ async function run() {
     console.log(`part ${part} of ${of} tries ${mine.length} of ${steps.length} steps, list ${list}`);
     for (const name of mine) {
         let tries = 0;
-        for (const { vault, day, result } of made.has(name) ? [made.get(name), ...days] : days) {
+        const own = made.get(name);
+        for (const { vault, day, result } of own ? [own, ...days.filter(entry => entry !== own)] : days) {
             if (tries === TRIES || !result.seen.has(name)) continue;
             let wrong;
             try {
@@ -144,7 +228,7 @@ async function run() {
     if (idle.length) throw new Error(`never tried: ${idle.join(", ")}`);
 
     // Every word the vault puts in the statement is bound.
-    const busy = days.findLast(({ day, result }) => !day.missed && result.results.every(x => x.accepted));
+    const busy = made.get("two orders");
     for (let i = 0; i < busy.result.statement.length; i++) {
         const words = [...busy.result.statement];
         words[i] += 1n;
