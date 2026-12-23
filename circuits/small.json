@@ -1,0 +1,50 @@
+{
+  "about": "The development size of the circuits. A vault for it uses these sizes and takes every other setting from protocol/v1/profile.json, with either clock.",
+  "capacity": {
+    "members": 4,
+    "nodes": 2,
+    "slots": 2,
+    "deposits": 2,
+    "refresh": 2,
+    "decisions": 1,
+    "key_depth": 2,
+    "slot_depth": 1,
+    "note_depth": 8,
+    "forced": 2,
+    "exit_notes": 2
+  },
+  "vault": {
+    "about": "Every setting in the order the vault takes them. A clock differs only from clock.day on.",
+    "settings": {
+      "capacity.members": 4,
+      "capacity.nodes": 2,
+      "capacity.slots": 2,
+      "capacity.deposits": 2,
+      "capacity.refresh": 2,
+      "capacity.forced": 2,
+      "capacity.decisions": 1,
+      "capacity.exit_notes": 2,
+      "capacity.key_depth": 2,
+      "capacity.slot_depth": 1,
+      "capacity.note_depth": 8,
+      "policy.fee_min_bps": 800,
+      "policy.fee_max_bps": 2000,
+      "policy.payback_bps": 2000,
+      "policy.no_round_days": 800,
+      "policy.release_days": 0,
+      "policy.closing_days": 30,
+      "asset.decimals": 6,
+      "asset.min_deposit": 100000,
+      "asset.min_order": 1000,
+      "quorum.replicas": 3,
+      "quorum.required": 2,
+      "quorum.operators": 3,
+      "quorum.promises": 3,
+      "quorum.confirmations": 2
+    },
+    "clocks": {
+      "daily": { "clock.day": 86400, "clock.admission_end": 72000, "clock.lock": 75600, "clock.lock_end": 77400, "clock.challenge_end": 79200, "clock.seal_end": 82800, "clock.grace": 172800, "clock.key_overlap": 3600 },
+      "short": { "clock.day": 10800, "clock.admission_end": 3600, "clock.lock": 3600, "clock.lock_end": 3900, "clock.challenge_end": 4200, "clock.seal_end": 10200, "clock.grace": 21600, "clock.key_overlap": 1800 }
+    }
+  }
+}

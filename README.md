@@ -11,7 +11,7 @@ Garden ZKP is an experimental Cairo vault for a fixed-supply test token. Only [T
 | [Rust model](model/README.md) | The version 1 rules on synthetic histories, the published test vectors and the input of the close circuit. |
 | [Independent checks](assurance/README.md) | The model against separate Python rules and published JavaScript cryptography. |
 | [Version 1](protocol/v1/README.md) | The specification: records, proofs, vault rules and settings. |
-| [Version 1 circuits](circuits/README.md) | The shared circuit library. The settlement and member proofs that use it are being built. |
+| [Version 1 circuits](circuits/README.md) | The daily close, the member proofs and the late award, with their tests. |
 | [Contracts](protocol/contracts.md) | The version 1 vault and its proof router, with a stand-in verifier until the circuits are ready. |
 | [Joint witness](operator/witness/README.md) | Three operators computing one day's private values together. An experiment, not used by the vault yet. |
 

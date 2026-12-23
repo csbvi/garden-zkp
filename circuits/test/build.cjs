@@ -9,6 +9,9 @@ const ROOT = join(__dirname, "..");
 const LIBRARY = join(dirname(require.resolve("circomlib/package.json")), "circuits");
 const COMPILER = process.env.CIRCOM || "circom2";
 
+const built = (name, work) => ({ name, work, r1cs: join(work, `${name}_main.r1cs`),
+    wasm: join(work, `${name}_main_js`, `${name}_main.wasm`) });
+
 // `main` is the text after "component main". Every include is found by its file
 // name, because the WebAssembly compiler reads only its working directory.
 function compile(name, include, main, { out, wasm = true, optimize = "--O2" } = {}) {
@@ -22,16 +25,15 @@ function compile(name, include, main, { out, wasm = true, optimize = "--O2" } = 
             writeFileSync(join(source, file), text.replace(/include "(?:.*\/)?([^/"]+)"/g, 'include "$1"'));
         }
     }
-    writeFileSync(join(source, `${name}.circom`),
+    writeFileSync(join(source, `${name}_main.circom`),
         `pragma circom 2.2.0;\ninclude "${include}";\ncomponent main ${main};\n`);
-    const flags = [`${name}.circom`, "--r1cs", optimize, ...(wasm ? ["--wasm"] : []), "-o", ".."];
+    const flags = [`${name}_main.circom`, "--r1cs", optimize, ...(wasm ? ["--wasm"] : []), "-o", ".."];
     const run = spawnSync(COMPILER, flags, { cwd: source, encoding: "utf8", maxBuffer: 1 << 28 });
     if (run.error) throw run.error;
     if (run.status !== 0) throw new Error(`${name} does not compile\n${(run.stdout + run.stderr).slice(-3000)}`);
     rmSync(source, { recursive: true });
     const count = kind => Number(new RegExp(`\\n${kind} constraints: (\\d+)`).exec(run.stdout)[1]);
-    return { work, name, r1cs: join(work, `${name}.r1cs`), wasm: join(work, `${name}_js`, `${name}.wasm`),
-        constraints: count("non-linear") + count("linear") };
+    return { ...built(name, work), constraints: count("non-linear") + count("linear") };
 }
 
 const whole = x => Array.isArray(x) ? x.map(whole) : typeof x === "object" ?
@@ -54,10 +56,7 @@ async function calculator(circuit) {
                 return null;
             }
         },
-        async file(input) {
-            return machine.calculateWTNSBin(whole(input), true);
-        },
     };
 }
 
-module.exports = { compile, calculator };
+module.exports = { built, compile, calculator };
