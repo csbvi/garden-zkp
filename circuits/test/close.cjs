@@ -30,7 +30,8 @@ const buy = (action, fits) => (order, slot, { people, catalog, terms, backed }) 
 };
 const seeds = (entry, order) => entry.seeder === Number(order.index) + 1;
 const HAND = {
-    "sender is active: no": { action: 6, change: (order, slot, { waiting: [person] }) => {
+    // Only a member who is active after the close reads the reason, so one who joins today.
+    "sender is active: no": { action: 6, change: (order, slot, { joining: [person] }) => {
         if (!person) return false;
         Object.assign(order, { index: BigInt(person.index), epoch: person.epoch });
         slot.signer = person;
@@ -45,7 +46,7 @@ const HAND = {
         entry.phase === 1 && backed && seeds(entry, order)) },
     "enter, round is open: no": { action: 6, change: buy(2n, (entry, backed) => entry.phase === 2 && backed) },
     "enter, node has LP: no": { action: 6, change: buy(2n, (entry, backed) => entry.phase === 1 && !backed) },
-    "recipient is active: no": { action: 4, change: (order, slot, { waiting: [person] }) => {
+    "recipient is active: no": { action: 4, hold: true, change: (order, slot, { waiting: [person] }) => {
         if (!person) return false;
         point(order, slot, person);
     } },

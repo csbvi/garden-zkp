@@ -233,6 +233,9 @@ function* story(z, seed, days, hand) {
     const scene = () => ({ people, catalog, terms: n => terms(catalog[n], n),
         backed: n => vault.ledger.accounts.some(a => a.lp[n]),
         active: people.filter(person => vault.ledger.accounts[person.index].active),
+        // In the key tree and activated by the close of this day.
+        joining: people.filter(person => !vault.ledger.accounts[person.index].active
+            && queue.slice(0, R).some(entry => entry.index === person.index)),
         waiting: people.filter(person => person.epoch && !vault.ledger.accounts[person.index].active) });
 
     function orders() {
@@ -285,7 +288,7 @@ function* story(z, seed, days, hand) {
             if (person.index === M - 1 && person.epoch === 1n) delayed.push(vault.keys[person.index]);
             else queue.push(vault.keys[person.index]);
         }
-        if (delayed.length && !hand && count >= 8) queue.push(delayed.pop());
+        if (delayed.length && !hand?.hold && count >= 8) queue.push(delayed.pop());
         for (const person of people) {
             const waiting = requests.some(entry => entry.index === person.index);
             if (!waiting && accounts[person.index].active && chance(3)) {
