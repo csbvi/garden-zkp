@@ -2,15 +2,21 @@
 //! Timing is not constant. Use synthetic keys only.
 use crate::field::{big, fr, parse, Fr};
 use crate::poseidon::poseidon;
+use crate::text;
 use ark_ff::{AdditiveGroup, Field};
 use num_bigint::BigUint;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Point(pub Fr, pub Fr);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Point(
+    #[serde(with = "text")] pub Fr,
+    #[serde(with = "text")] pub Fr,
+);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Signature {
     pub r: Point,
+    #[serde(with = "text")]
     pub s: Fr,
 }
 

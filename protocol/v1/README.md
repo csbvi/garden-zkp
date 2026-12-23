@@ -11,6 +11,7 @@ This document defines the records, the daily close, the member proofs and the va
 3. **Every value is either proven or checked by the vault.** [statements.md](statements.md) assigns each check to one side.
 4. **Operators make the same accesses every day.** Every close reads and rewrites every account, in the same order, whatever happened.
 5. **Nothing a pending proof depends on can move.** Queues are cut at the day's scheduled lock time. Everything else a close reads was fixed by the previous close or by the lock.
+6. **A close never waits for a member to open something.** Whatever it must open at the lock is public, or was checked by the operators at intake.
 
 ## Encoding
 
@@ -101,7 +102,7 @@ A **node** is a place that can have backers. An account holds one LP balance per
 
 **Batches.** Each close produces the same number of notes in the same order: one fee note and one note per decision for every position, then one claim remainder and one ticket for every slot, then one ticket for every forced exit. A note with zero amounts is still a salted commitment. An unused place holds `W(DUMMY, random)`, which no proof accepts. Places are unused for a position that was not active in the opening accounts (fee notes) or in the decision's snapshot (reward notes), and for a decision that this close does not settle. A batch from a late award has the same layout. It uses the first decision's places, and every other place is unused.
 
-**The note tree** is append-only and the vault maintains it. Each close and each late award append one leaf `H(BATCH, batch root)`. An exit that leaves a remainder appends one leaf `H(EXIT-BATCH, remainder root)`, a small tree with one place per right used. Every historical root stays valid, because a marker already prevents a second payment. Simultaneous exits do not invalidate each other.
+**The note tree** is append-only and the vault maintains it. Each close and each late award append one leaf `H(BATCH, batch root)`. An exit that leaves a remainder appends one leaf `H(EXIT-BATCH, remainder root)`, a small tree with one place per right used. The commitments in its places are part of the exit's statement, and the vault publishes them with the leaf's position. Anyone can therefore build every path in the note tree, also for an order that names a place which an exit fills later. Every historical root stays valid, because a marker already prevents a second payment. Simultaneous exits do not invalidate each other.
 
 **Markers.**
 
@@ -243,7 +244,7 @@ The **bulletin** is `attempt`, `rest`, all `K` values, all ciphertexts, the acco
 
 These two paths work while the vault runs normally. They need the member's own proof and no operator's agreement.
 
-**Collect rewards directly.** One exit proof pays the vested value of up to `exit_notes` grant notes to a public address. The rights are used in the listed order, and each is taken in full before the next, so only the last can leave part of its available amount. In normal operation it is refused only from the scheduled lock until that day is sealed or its seal window ends. If an earlier day is still open, no lock can be posted and collection stays open. It uses no order slot. The amount, the address, the number of notes used and whether anything is left on them are public.
+**Collect rewards directly.** One exit proof pays the vested value of up to `exit_notes` grant notes to a public address. The rights are used in the listed order, and each is taken in full before the next, so only the last can leave part of its available amount. In normal operation it is refused only from the scheduled lock until that day is sealed or its seal window ends. If an earlier day is still open, no lock can be posted and collection stays open. It uses no order slot. The amount, the address, the number of notes used and which of them have anything left are public.
 
 **Forced exit.** A member proves control of their position and names a destination. The request joins a public queue. Every close must process the first `forced` waiting requests, and turns each member's whole cash and LP into a ticket. A close that skips one is invalid, and a day without a close leads to a freeze. `forced` is large enough for seven closes to serve every position. Observers learn which position left and where it is paid. They do not learn which nodes it backed.
 
@@ -283,7 +284,7 @@ The vault starts at sequence 0 with every account leaf `0` and `rest = H(REST, 0
 
 ## What observers learn
 
-Deposits, funding, ticket payments and exits show their amount and address. Direct collection also shows how many notes were used and whether anything is left. Observers also see the catalog, the number of members and key-change times, which positions forced an exit, the total value of tickets issued each day and how many decisions were settled. The named seeder of a round is known to be its first backer. Observers do not see balances, orders, scores, grants, who is paid for contributions without owning a node, or who else backs which node. Small groups and matching amounts can still reveal relationships.
+Deposits, funding, ticket payments and exits show their amount and address. Direct collection also shows how many notes were used and which of them have anything left. Observers also see the catalog, the number of members and key-change times, which positions forced an exit, the total value of tickets issued each day and how many decisions were settled. The named seeder of a round is known to be its first backer. Observers do not see balances, orders, scores, grants, who is paid for contributions without owning a node, or who else backs which node. Small groups and matching amounts can still reveal relationships.
 
 Any two of the three operators together can read member data. A member who claims through an order slot also lets such a pair recognize that member's markers permanently. Collecting directly does not.
 

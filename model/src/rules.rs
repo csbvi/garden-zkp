@@ -1,9 +1,10 @@
 //! The money rules: one day's close, awards, exits and the catalog. Amounts are
 //! exact integers. Callers supply what cryptography decides, such as whether a
 //! signature is valid. Every change is checked against the total.
-use crate::encoding::{profile, usable, Entry, Grant, Order};
+use crate::encoding::{usable, Entry, Grant, Order, Settings};
 use crate::field::{fr, small, Fr, Result};
 use ark_ff::AdditiveGroup;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const SEED: u64 = 1;
@@ -34,15 +35,10 @@ pub struct Shape {
     pub closing: u64,
 }
 
-impl Shape {
-    pub fn profile() -> Self {
-        let n = |group: &str, key: &str| {
-            let v = &profile()[group][key];
-            v.as_u64()
-                .or_else(|| v.as_str()?.parse().ok())
-                .expect("setting")
-        };
-        let size = |key| n("capacity", key) as usize;
+impl From<&Settings> for Shape {
+    fn from(s: &Settings) -> Self {
+        let size = |name: &str| s.get(&format!("capacity.{name}")) as usize;
+        let policy = |name: &str| s.get(&format!("policy.{name}"));
         Self {
             members: size("members"),
             nodes: size("nodes"),
@@ -53,26 +49,18 @@ impl Shape {
             decisions: size("decisions"),
             exit_notes: size("exit_notes"),
             note_depth: size("note_depth"),
-            min_order: n("asset", "min_order"),
-            no_round: n("policy", "no_round_days"),
-            payback: n("policy", "payback_bps"),
-            fees: (n("policy", "fee_min_bps"), n("policy", "fee_max_bps")),
-            closing: n("policy", "closing_days"),
+            min_order: s.get("asset.min_order"),
+            no_round: policy("no_round_days"),
+            payback: policy("payback_bps"),
+            fees: (policy("fee_min_bps"), policy("fee_max_bps")),
+            closing: policy("closing_days"),
         }
     }
-    /// The same rules with few places, for quick circuit tests. A record is a
-    /// multiple of three words, as in the profile.
-    pub fn compact() -> Self {
-        Self {
-            members: 8,
-            nodes: 3,
-            slots: 4,
-            deposits: 4,
-            refresh: 8,
-            forced: 2,
-            note_depth: 6,
-            ..Self::profile()
-        }
+}
+
+impl Shape {
+    pub fn profile() -> Self {
+        Self::from(&Settings::profile("daily"))
     }
     /// Notes in a batch.
     pub fn places(&self) -> usize {
@@ -244,7 +232,7 @@ impl Account {
             lp: vec![0; nodes],
         }
     }
-    fn all(&self) -> u128 {
+    pub fn all(&self) -> u128 {
         u128::from(self.cash) + sum(self.lp.iter().copied())
     }
 }
@@ -299,7 +287,7 @@ pub struct Outcome {
 }
 
 /// Points for one closed day.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {
     pub number: u64,
     pub day: u64,
@@ -366,6 +354,9 @@ pub struct Book {
     /// Grants not yet paid, and balance notes.
     pub grants: u128,
     pub balances: u128,
+    /// Paid by exits whose accounts or notes only their members know. The
+    /// balances above still contain these amounts.
+    pub unseen: u64,
     pub frozen: Option<Frozen>,
     /// Day and amount of each funded correction that waits, by decision number.
     pub corrections: BTreeMap<u64, (u64, u64)>,
@@ -404,6 +395,7 @@ impl Book {
             days: vec![],
             grants: 0,
             balances: 0,
+            unseen: 0,
             frozen: None,
             corrections: BTreeMap::new(),
             decided: BTreeSet::new(),
@@ -432,7 +424,7 @@ impl Book {
         let accounts: u128 = self.accounts.iter().flatten().map(Account::all).sum();
         let owed = accounts + self.undecided() + self.grants + self.balances;
         let owed = owed + sum([self.carry, self.residue]);
-        if owed + u128::from(self.paid_out) != u128::from(self.total) {
+        if owed + u128::from(self.paid_out) != sum([self.total, self.unseen]) {
             return Err("conservation");
         }
         Ok(())
@@ -901,39 +893,72 @@ impl Book {
 
     /// Pays from notes in the listed order and returns what is left of each.
     pub fn exit_notes(&mut self, rights: &[Right], amount: u64, ended: u64) -> Result<Vec<Right>> {
-        if rights.is_empty() || rights.len() > self.shape.exit_notes {
-            return Err("number of notes");
-        }
+        let left = take(rights, amount, ended, self.shape.exit_notes)?;
         let mut next = self.clone();
-        let mut due = amount;
-        let mut out = vec![];
-        for right in rights {
-            let (taken, rest) = match right {
-                Right::Grant(g) => {
-                    let taken = due.min(g.available(ended));
-                    next.grants = next.grants.checked_sub(taken.into()).ok_or("grants")?;
-                    let paid = g.paid + taken;
-                    (taken, Right::Grant(Grant { paid, ..g.clone() }))
-                }
-                Right::Balance(b) => {
-                    let taken = due.min(*b);
-                    next.balances = next.balances.checked_sub(taken.into()).ok_or("balances")?;
-                    (taken, Right::Balance(b - taken))
-                }
+        for (before, after) in rights.iter().zip(&left) {
+            let taken = u128::from(before.left() - after.left());
+            let held = match before {
+                Right::Grant(_) => &mut next.grants,
+                Right::Balance(_) => &mut next.balances,
             };
-            due -= taken;
-            out.push(rest);
-        }
-        if due > 0 {
-            return Err("amount");
+            *held = held.checked_sub(taken).ok_or("more than was granted")?;
         }
         next.pay(amount)?;
         *self = next;
-        Ok(out)
+        Ok(left)
+    }
+
+    /// An exit seen only from outside.
+    pub fn exit_unseen(&mut self, amount: u64) -> Result<()> {
+        let mut next = self.clone();
+        next.unseen += amount;
+        next.pay(amount)?;
+        *self = next;
+        Ok(())
     }
 }
 
-fn fee(amount: u64, entry: Option<&Entry>) -> u64 {
+impl Right {
+    fn left(&self) -> u64 {
+        match self {
+            // Every grant is part of a pot or a fee, so it fits.
+            Self::Grant(g) => (g.granted() - u128::from(g.paid)) as u64,
+            Self::Balance(amount) => *amount,
+        }
+    }
+}
+
+/// Uses rights in the listed order, each in full before the next. Returns what
+/// is left of each.
+pub fn take(rights: &[Right], amount: u64, ended: u64, most: usize) -> Result<Vec<Right>> {
+    if rights.is_empty() || rights.len() > most {
+        return Err("number of notes");
+    }
+    let mut due = amount;
+    let mut out = vec![];
+    for right in rights {
+        let (taken, rest) = match right {
+            Right::Grant(g) => {
+                let taken = due.min(g.available(ended));
+                let paid = g.paid + taken;
+                (taken, Right::Grant(Grant { paid, ..g.clone() }))
+            }
+            Right::Balance(b) => {
+                let taken = due.min(*b);
+                (taken, Right::Balance(b - taken))
+            }
+        };
+        due -= taken;
+        out.push(rest);
+    }
+    if due > 0 || amount == 0 {
+        return Err("amount");
+    }
+    Ok(out)
+}
+
+/// The fee of an entry.
+pub fn fee(amount: u64, entry: Option<&Entry>) -> u64 {
     entry.map_or(0, |e| share(amount, e.fee, 10_000))
 }
 

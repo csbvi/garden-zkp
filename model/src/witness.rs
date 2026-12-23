@@ -3,6 +3,7 @@
 use crate::encoding::*;
 use crate::field::{big, small, Fr};
 use crate::jubjub::{Point, Signature};
+use crate::leaving::key_leaves;
 use crate::rules::{Account, Book, Input};
 use crate::vault::*;
 use crate::vectors::text;
@@ -316,4 +317,38 @@ pub fn close(s: &Source) -> Value {
     debug_assert!(s.exchange.iter().all(|k| k.bits() <= 251));
     debug_assert!(big(vault.address).bits() <= 251);
     Value::Object(out)
+}
+
+/// The input of the `award` circuit.
+#[allow(clippy::too_many_arguments)]
+pub fn award(
+    public: &Award,
+    statement: &Record,
+    ctx: Fr,
+    past: &Snapshot,
+    last: &Checkpoint,
+    posted: &Posted,
+    attempt: Fr,
+    unused: &[Fr],
+) -> Value {
+    let mut out = json!({
+        "statement": text(statement.hash()), "context": text(ctx),
+        "correcting": text(public.kind - 7), "number": text(public.number),
+        "day": text(public.day), "scoreRoot": text(public.scores),
+        "snapshotRoot": text(public.snapshot), "ledgerRoot": text(public.ledger),
+        "funding": text(public.funding), "correction": text(public.correction),
+        "catalog": entries(&past.catalog), "pot": text(past.pot),
+        "snapshotSalt": text(past.salt), "carry": text(last.carry),
+        "residue": text(last.residue), "restSalt": text(last.salt),
+        "basis": text(posted.basis), "scoreSalt": text(posted.salt),
+        "points": list(&posted.decision.points), "attempt": text(attempt), "unused": list(unused),
+    });
+    for (name, value) in accounts(&past.opening) {
+        out[name] = value;
+    }
+    for (name, value) in accounts(&last.accounts) {
+        let (first, rest) = name.split_at(1);
+        out[format!("final{}{rest}", first.to_uppercase())] = value;
+    }
+    out
 }

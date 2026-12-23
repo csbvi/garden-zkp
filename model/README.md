@@ -18,9 +18,10 @@ cargo run -q --locked -- report "seed"
 | `closes` | The names of the prepared closes |
 | `witness NAME` | Every private input of that close as JSON, under the signal names of the `close` circuit |
 | `report NAME` | Its public words, list digests, outcomes and balances |
+| `inputs CIRCUIT` | The same for every step of both histories that `close`, `keys`, `collect`, `exit` or `award` proves, one per line |
 | `replay` | The result of each step of the histories given on standard input. The [independent check](../assurance/README.md) uses it. |
 
-Put `compact` before the name, or after `closes`, for the same closes in a small vault: 8 members, 3 nodes, 4 slots, 4 deposits, 8 key records, 2 forced exits, 2 decisions and a note tree of depth 6. `rules` keeps the values of the profile at that size.
+Put `compact` before the name, or after `closes`, for the same histories in a small vault: 8 members, 3 nodes, 4 slots, 4 deposits, 8 key records, 2 forced exits, 2 decisions and a note tree of depth 6. `rules` keeps the values of the profile at that size.
 
 ## Vectors
 
@@ -42,6 +43,8 @@ Under `private` are values the vault never sees. Undecided pots are the rewards 
 | `encoding` | Every hashed record |
 | `rules` | The money rules and the catalog, without cryptography |
 | `vault` | The same operations with their commitments, notes, markers and bulletins |
+| `leaving` | What is public about a vault, and what a member proves alone from it |
+| `text` | Field elements as decimal text in JSON |
 | `story`, `witness`, `vectors`, `replay` | The histories and what the commands print |
 
 After every change the rules check that the total equals all cash, LP, unpaid grants, balance notes, undecided pots, carry, residue and what was paid out.

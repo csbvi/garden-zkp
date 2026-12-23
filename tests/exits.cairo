@@ -5,7 +5,10 @@ use sepolia_asset::protocol::{
     NOTES, ORDINARY,
 };
 use sepolia_asset::settings::{DAILY, SHORT, Settings};
-use snforge_std::{map_entry_address, start_cheat_block_timestamp_global, store};
+use snforge_std::{
+    EventSpyTrait, EventsFilterTrait, map_entry_address, spy_events,
+    start_cheat_block_timestamp_global, store,
+};
 use starknet::ContractAddress;
 use crate::support::{
     ANYONE, EXTRA_INPUT, FIRST_DAY, FUNDER, ISSUER, PAYEE, PAYER, REENTER, REJECT, Steps, T,
@@ -75,11 +78,20 @@ fn destinations(t: T) -> Array<ContractAddress> {
 fn two_exits_prepared_together_both_succeed() {
     let t = setup(small(DAILY));
     t.funded_members(2);
-    let first = Exit { remainder_root: 71, ..t.leave(NOTES, 500, 1_000, t.time(1, 0)) };
+    let commitments = array![61, 0].span();
+    let first = Exit {
+        remainder_root: 71, commitments, ..t.leave(NOTES, 500, 1_000, t.time(1, 0)),
+    };
     let second = Exit { remainder_root: 72, ..t.leave(NOTES, 501, 2_000, t.time(1, 0)) };
     assert_eq!(first.note_root, second.note_root);
+    let mut events = spy_events();
     t.exit(first);
     t.exit(second);
+    // The leaf comes with its position and with the commitments that open it.
+    let events = events.get_events().emitted_by(t.vault.contract_address);
+    let (_, leaf) = events.events.at(0);
+    assert_eq!(leaf.keys, @array![selector!("LeafAppended"), 1]);
+    assert_eq!(leaf.data.span().slice(4, 5), array![2, 61, 0, 0, 0].span());
     assert_eq!((t.balance(PAYEE), t.books().paid_out), (3_000, 3_000));
     let leaves = array![
         chain('BATCH', array![1_000_101].span()), chain('EXIT-BATCH', array![71].span()),
@@ -101,6 +113,8 @@ fn a_direct_collection_is_refused_for_each_broken_rule() {
         (Exit { markers: array![500].span(), ..good }, 'markers'),
         (Exit { markers: array![500, 0, 0].span(), ..good }, 'markers'),
         (Exit { markers: array![0, 500].span(), ..good }, 'markers'),
+        (Exit { commitments: array![].span(), ..good }, 'markers'),
+        (Exit { commitments: array![0, 0, 0].span(), ..good }, 'markers'),
         (Exit { markers: array![500, 500].span(), ..good }, 'spent'),
         (Exit { amount: 0, ..good }, 'amount'), (Exit { amount: 1_000_001, ..good }, 'amount'),
         (Exit { position: 1, ..good }, 'markers'), (Exit { source: 0, ..good }, 'source'),
@@ -116,6 +130,7 @@ fn a_direct_collection_is_refused_for_each_broken_rule() {
     for exit in array![
         Exit { markers: array![500, MODULUS].span(), ..good },
         Exit { remainder_root: MODULUS, ..good },
+        Exit { commitments: array![0, MODULUS].span(), ..good },
     ] {
         t.refused(was, t.safe.exit(exit, proof(1)), 'field');
     }
@@ -123,6 +138,7 @@ fn a_direct_collection_is_refused_for_each_broken_rule() {
     for changed in array![
         Exit { amount: 999, ..good }, Exit { destination: account(PAYER), ..good },
         Exit { remainder_root: 71, ..good }, Exit { clock: t.time(1, 0) - 1, ..good },
+        Exit { commitments: array![61, 0].span(), ..good },
         Exit { markers: array![500, 501].span(), ..good },
     ] {
         t.refused(was, t.safe.exit(changed, proof(statement)), 'proof mismatch');

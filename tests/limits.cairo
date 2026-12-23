@@ -7,21 +7,17 @@ use sepolia_asset::protocol::{
 use sepolia_asset::settings::{DAILY, FULL};
 use crate::support::{CATALOG, FIRST_DAY, OPERATORS, REPLICAS, Steps, T, account, point, setup};
 
-fn full_exit(t: T, source: u8, first: u256) -> Exit {
-    let used = if source == NOTES {
-        8
-    } else {
-        0
-    };
-    let mut markers = array![];
+/// `exit` with all eight places, numbered from `first` or empty.
+fn wide(exit: Exit, first: u256) -> Exit {
+    let mut places = array![];
     for place in 0_u32..8 {
-        markers.append(if place < used {
-            first + place.into()
-        } else {
+        places.append(if first == 0 {
             0
+        } else {
+            first + place.into()
         });
     }
-    Exit { markers: markers.span(), ..t.leave(source, 1, 1_000, t.time(2, 0)) }
+    Exit { markers: places.span(), commitments: places.span(), ..exit }
 }
 
 #[test]
@@ -35,8 +31,7 @@ fn the_heaviest_day_closes() {
     t.miss(0);
     t.miss(1);
     for index in 0_u32..19 {
-        let request = t.request(index, t.time(2, 0));
-        t.exit(Exit { markers: full_exit(t, 3, 0).markers, ..request });
+        t.exit(wide(t.request(index, t.time(2, 0)), 0));
     }
     for index in 19_u32..35 {
         t.enrol(index);
@@ -47,7 +42,8 @@ fn the_heaviest_day_closes() {
     t.fund(5);
     t.decide(0, 555);
     t.decide(1, 555);
-    let spent = Exit { remainder_root: 71, ..full_exit(t, NOTES, 900) };
+    let spent = wide(t.leave(NOTES, 1, 1_000, t.time(2, 0)), 900);
+    let spent = Exit { remainder_root: 71, ..spent };
     t.exit(spent);
     let mut entries = array![];
     for node in 0_u8..8 {

@@ -1,4 +1,4 @@
-use vault_model::rules::Shape;
+use vault_model::encoding::Settings;
 use vault_model::{story, vectors};
 
 /// `vault-model vectors` writes the published file.
@@ -16,11 +16,17 @@ fn compact_histories_agree() {
         let outcomes = |s: story::Step| s.report["outcomes"].clone();
         steps.into_iter().map(outcomes).collect::<Vec<_>>()
     };
-    assert_eq!(reasons(Shape::profile()), reasons(Shape::compact()));
+    assert_eq!(
+        reasons(&Settings::profile("daily")),
+        reasons(&Settings::compact())
+    );
     let balances = |shape| {
         let last = story::story(shape).steps.pop().expect("step");
         let after = &last.report["after"];
         ["total", "paid out"].map(|k| after[k].clone())
     };
-    assert_eq!(balances(Shape::profile()), balances(Shape::compact()));
+    assert_eq!(
+        balances(&Settings::profile("daily")),
+        balances(&Settings::compact())
+    );
 }

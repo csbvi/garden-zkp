@@ -3,7 +3,6 @@ use crate::encoding::*;
 use crate::field::{ascii, big, fr, Fr};
 use crate::jubjub::{self, Point, Signature};
 use crate::poseidon::{chain, pair, poseidon, wide};
-use crate::rules::Shape;
 use crate::story;
 use crate::vault::Draw;
 use ark_ff::{AdditiveGroup, Field, PrimeField};
@@ -164,6 +163,7 @@ fn records(case: Case) -> Vec<(&'static str, Record)> {
         amount: s.u(64),
         destination: s.f(),
         remainder: s.f(),
+        commitments: s.many(size("exit_notes"), Source::f),
         index: s.u(8),
     };
     let award = Award {
@@ -300,7 +300,7 @@ fn tags() -> Value {
                 .map(|(_, r)| r.fields.len() as u64)
                 .collect();
             if tag == "RULES" {
-                lengths.push(rules("daily").fields.len() as u64);
+                lengths.push(Settings::names().len() as u64);
             }
             lengths.dedup();
             value["lengths"] = json!(lengths);
@@ -472,7 +472,7 @@ pub fn encodings() -> Value {
         "trees": trees(),
         "curve": curve(),
         "cipher": cipher(),
-        "rules": {"daily": rules("daily").json(), "short": rules("short").json()},
+        "rules": {"daily": Settings::profile("daily").record().json(), "short": Settings::profile("short").record().json()},
         "records": {
             "sample": named(records(Case::Sample)),
             "zero": named(records(Case::Zero)),
@@ -482,8 +482,8 @@ pub fn encodings() -> Value {
 }
 
 pub fn all() -> Value {
-    let shape = Shape::profile();
-    let world = story::story(shape);
+    let settings = Settings::profile("daily");
+    let world = story::story(&settings);
     let reports =
         |steps: Vec<story::Step>| -> Vec<Value> { steps.into_iter().map(|s| s.report).collect() };
     json!({
@@ -497,6 +497,6 @@ pub fn all() -> Value {
         },
         "challenge": story::omission(&world),
         "story": reports(world.steps),
-        "rejections": reports(story::rejections(shape)),
+        "rejections": reports(story::rejections(&settings)),
     })
 }

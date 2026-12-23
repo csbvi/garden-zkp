@@ -8,9 +8,9 @@ const DAY: u64 = 86_400;
 
 /// Three members, a funded day and its decision.
 fn world() -> (World, Sealed) {
-    let mut w = World::new(Shape::compact(), 3);
+    let mut w = World::new(&Settings::compact(), 3);
     for m in w.members.clone() {
-        w.vault.keys_changed(&m).expect("keys");
+        w.vault.keys_changed(m.leaf()).expect("keys");
     }
     let deposits = (0..3).map(|m| w.deposit(m, 5_000_000)).collect();
     let today = Today {
@@ -36,9 +36,9 @@ fn world() -> (World, Sealed) {
 /// A member needs only the seed, the bulletins and the public chain.
 #[test]
 fn a_member_rebuilds_everything_from_bulletins() {
-    let mut w = World::new(Shape::compact(), 1);
+    let mut w = World::new(&Settings::compact(), 1);
     let member = w.members[0].clone();
-    w.vault.keys_changed(&member).unwrap();
+    w.vault.keys_changed(member.leaf()).unwrap();
     let deposits = vec![w.deposit(0, 5_000_000)];
     let today = Today {
         deposits,
@@ -47,7 +47,7 @@ fn a_member_rebuilds_everything_from_bulletins() {
     let first = w.close("first", today).bulletin;
     let shared = first.points[0].unwrap().times(&member.view);
     let key = record_key(shared).hash();
-    let places = w.vault.shape().places() as u64;
+    let places = w.vault.shape.places() as u64;
 
     let sealed = w.close("second", Today::default());
     for (sequence, b) in [(1, &first), (2, &sealed.bulletin)] {
@@ -83,10 +83,10 @@ fn a_key_change_moves_the_record_key_and_ends_the_old_one() {
     w.members[1] = old.rotated(&mut w.draw);
     let before = w.vault.seals[1].unwrap();
     let skipped = w.members[1].rotated(&mut w.draw);
-    assert!(w.vault.keys_changed(&skipped).is_err());
-    w.vault.keys_changed(&w.members[1]).unwrap();
+    assert!(w.vault.keys_changed(skipped.leaf()).is_err());
+    w.vault.keys_changed(w.members[1].leaf()).unwrap();
     // One change may wait at a time.
-    assert!(w.vault.keys_changed(&skipped).is_err());
+    assert!(w.vault.keys_changed(skipped.leaf()).is_err());
     let ask = Ask {
         who: 1,
         action: WITHDRAW,
@@ -155,6 +155,65 @@ fn salts_and_markers_never_repeat() {
         assert!(batch.commitments.iter().all(|c| seen.insert(*c)));
     }
     let markers: std::collections::BTreeSet<_> = sealed.public.markers.iter().collect();
-    assert_eq!(markers.len(), w.vault.shape().slots);
+    assert_eq!(markers.len(), w.vault.shape.slots);
     assert!(big(w.vault.address).bits() <= 251);
+}
+
+/// An order can name a place that a member's own exit fills before the lock.
+/// The operators saw neither, and still close the day.
+#[test]
+fn a_claim_on_what_a_later_exit_left_cannot_stop_a_day() {
+    let (mut w, _) = world();
+    let member = w.members[1].clone();
+    let earned = w.vault.position(2, 4);
+    let next = w.vault.position(w.vault.batches.len(), 0);
+    let mut placed = w.place(Ask {
+        who: 1,
+        action: CLAIM,
+        amount: 1,
+        note: Some(earned),
+        ..Ask::default()
+    });
+    let claim = placed.as_mut().unwrap();
+    claim.opening.position = next;
+
+    let clock = (FIRST_DAY + 402) * DAY;
+    let mut alone = w.vault.clone();
+    let left = alone.exit_notes(&member, &[earned], 1_000, clock, fr(77u64));
+    let commitments = left.unwrap().public.commitments;
+    w.vault.exit_unseen(1_000, &commitments).unwrap();
+    assert_eq!(w.vault.note_root(), alone.note_root());
+
+    let today = Today {
+        slots: vec![placed],
+        ..Today::default()
+    };
+    let sealed = w.close("claim", today);
+    assert_eq!(sealed.result.outcomes[0].as_ref().unwrap().reason, 8);
+}
+
+/// Enrolments go before key changes that arrived earlier, up to `refresh`.
+#[test]
+fn enrolments_go_before_waiting_key_changes() {
+    let settings = Settings::compact().with("capacity.refresh", 2);
+    let mut w = World::new(&settings, 4);
+    let join = |w: &mut World, m: usize| w.vault.keys_changed(w.members[m].leaf());
+    join(&mut w, 0).unwrap();
+    join(&mut w, 1).unwrap();
+    w.close("first", Today::default());
+    w.members[1] = w.members[1].rotated(&mut w.draw);
+    w.members[0] = w.members[0].rotated(&mut w.draw);
+    for m in [1, 2, 0, 3] {
+        join(&mut w, m).unwrap();
+    }
+    let served = |sealed: Sealed| {
+        sealed
+            .public
+            .refresh
+            .iter()
+            .map(|r| r.index)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(served(w.close("second", Today::default())), [3, 4]);
+    assert_eq!(served(w.close("third", Today::default())), [2, 1]);
 }

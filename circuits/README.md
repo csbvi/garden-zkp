@@ -9,7 +9,7 @@ The relations of [protocol version 1](../protocol/v1), written in Circom. They a
 | `member/` | Collect, exit, keys and challenge, which a member proves alone, and the late award |
 | `test/` | The tests, with their own JavaScript version of the encodings and rules |
 
-`tags.cjs` writes `lib/tags.circom` from the profile, and `sizes.cjs` lists every circuit that is built. Each comes as `close_full` and `close_small`, `collect_full` and `collect_small`, and so on. `keys` has no sizes, so one circuit serves both. `close_compact` has the size of the model's prepared closes.
+`tags.cjs` writes `lib/tags.circom` from the profile, and `sizes.cjs` lists every circuit that is built. Each comes as `close_full` and `close_small`, `collect_full` and `collect_small`, and so on. `keys` has no sizes, so one circuit serves both. A third size, `_compact`, is that of the histories the model prepares.
 
 The small circuits all fit one vault. [small.json](small.json) holds its sizes and every setting of that vault, in the order its constructor takes them. A proof made for other settings has another context and is refused.
 
@@ -22,7 +22,7 @@ node circuits/tags.cjs --check
 node circuits/test/lib.cjs     # the library, against the published vectors
 node circuits/test/close.cjs   # random days, and days with one rule broken
 node circuits/test/member.cjs  # the same for every other circuit
-node circuits/test/model.cjs PROGRAM  # the closes prepared by the model's binary
+node circuits/test/model.cjs PROGRAM  # every input prepared by the model's binary
 python3 circuits/prove.py compile exit_small WORK
 python3 circuits/prove.py prove exit_small WORK --cairo
 ```
