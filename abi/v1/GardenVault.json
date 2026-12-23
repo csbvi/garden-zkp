@@ -1,0 +1,2096 @@
+[
+  {
+    "type": "impl",
+    "name": "Vault",
+    "interface_name": "sepolia_asset::protocol::IVault"
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::settings::Clock",
+    "members": [
+      {
+        "name": "day",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "admission_end",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "lock",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "lock_end",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "challenge_end",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "seal_end",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "grace",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "key_overlap",
+        "type": "core::integer::u64"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::settings::Settings",
+    "members": [
+      {
+        "name": "members",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "nodes",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "slots",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "deposits",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "refresh",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "forced",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "decisions",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "exit_notes",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "key_depth",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "slot_depth",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "note_depth",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "fee_min_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "fee_max_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "payback_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "no_round_days",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "release_days",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "closing_days",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "decimals",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "min_deposit",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "min_order",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "replicas",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "required",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "operators",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "promises",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "confirmations",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "clock",
+        "type": "sepolia_asset::settings::Clock"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::integer::u256",
+    "members": [
+      {
+        "name": "low",
+        "type": "core::integer::u128"
+      },
+      {
+        "name": "high",
+        "type": "core::integer::u128"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Target",
+    "members": [
+      {
+        "name": "address",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "class_hash",
+        "type": "core::starknet::class_hash::ClassHash"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Profile",
+    "members": [
+      {
+        "name": "schema",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "settings",
+        "type": "sepolia_asset::settings::Settings"
+      },
+      {
+        "name": "rules",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "context",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "token",
+        "type": "sepolia_asset::protocol::Target"
+      },
+      {
+        "name": "router",
+        "type": "sepolia_asset::protocol::Target"
+      }
+    ]
+  },
+  {
+    "type": "enum",
+    "name": "core::bool",
+    "variants": [
+      {
+        "name": "False",
+        "type": "()"
+      },
+      {
+        "name": "True",
+        "type": "()"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Status",
+    "members": [
+      {
+        "name": "mode",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "sequence",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "effective_at",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "deadline",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "ledger_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "inbox_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "cancelled",
+        "type": "core::bool"
+      },
+      {
+        "name": "frozen_at",
+        "type": "core::integer::u64"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Books",
+    "members": [
+      {
+        "name": "waiting",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "returned",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "funding",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "corrections",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "total",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "paid_out",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "tickets",
+        "type": "core::integer::u64"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Custody",
+    "members": [
+      {
+        "name": "books",
+        "type": "sepolia_asset::protocol::Books"
+      },
+      {
+        "name": "surplus",
+        "type": "core::integer::u256"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Checkpoint",
+    "members": [
+      {
+        "name": "day",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "ledger_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "bulletin_root",
+        "type": "core::integer::u256"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::catalog::Entry",
+    "members": [
+      {
+        "name": "node",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "owner",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "round",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "seeder",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "fee",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "payback",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "duration",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "release",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "phase",
+        "type": "core::integer::u8"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Point",
+    "members": [
+      {
+        "name": "x",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "y",
+        "type": "core::integer::u256"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Member",
+    "members": [
+      {
+        "name": "subject",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "epoch",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "view",
+        "type": "sepolia_asset::protocol::Point"
+      },
+      {
+        "name": "active",
+        "type": "core::bool"
+      },
+      {
+        "name": "queued",
+        "type": "core::bool"
+      },
+      {
+        "name": "queued_at",
+        "type": "core::integer::u64"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::ForcedExit",
+    "members": [
+      {
+        "name": "destination",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "clock",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "requested_at",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "waiting",
+        "type": "core::bool"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Deposit",
+    "members": [
+      {
+        "name": "payer",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "amount",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "target",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "state",
+        "type": "core::integer::u8"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Decision",
+    "members": [
+      {
+        "name": "day",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "kind",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "amount",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "score_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "posted_at",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "settled",
+        "type": "core::bool"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Seat",
+    "members": [
+      {
+        "name": "address",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "key",
+        "type": "sepolia_asset::protocol::Point"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::DepositInput",
+    "members": [
+      {
+        "name": "amount",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "target",
+        "type": "core::integer::u256"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<sepolia_asset::protocol::DepositInput>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<sepolia_asset::protocol::DepositInput>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::RefreshInput",
+    "members": [
+      {
+        "name": "index",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "subject",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "view",
+        "type": "sepolia_asset::protocol::Point"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<sepolia_asset::protocol::RefreshInput>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<sepolia_asset::protocol::RefreshInput>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::ForcedInput",
+    "members": [
+      {
+        "name": "index",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "destination",
+        "type": "core::starknet::contract_address::ContractAddress"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<sepolia_asset::protocol::ForcedInput>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<sepolia_asset::protocol::ForcedInput>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::DecisionInput",
+    "members": [
+      {
+        "name": "number",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "kind",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "amount",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "snapshot_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "score_root",
+        "type": "core::integer::u256"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<sepolia_asset::protocol::DecisionInput>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<sepolia_asset::protocol::DecisionInput>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::DayInputs",
+    "members": [
+      {
+        "name": "sequence",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "ledger_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "total",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "catalog_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "key_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "inbox_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "note_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "funding",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "deposits",
+        "type": "core::array::Span::<sepolia_asset::protocol::DepositInput>"
+      },
+      {
+        "name": "refresh",
+        "type": "core::array::Span::<sepolia_asset::protocol::RefreshInput>"
+      },
+      {
+        "name": "forced",
+        "type": "core::array::Span::<sepolia_asset::protocol::ForcedInput>"
+      },
+      {
+        "name": "decisions",
+        "type": "core::array::Span::<sepolia_asset::protocol::DecisionInput>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<core::integer::u256>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<core::integer::u256>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Close",
+    "members": [
+      {
+        "name": "next_ledger_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "next_total",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "batch_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "snapshot_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "bulletin_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "tickets_issued",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "returned",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "decisions",
+        "type": "core::integer::u32"
+      },
+      {
+        "name": "markers",
+        "type": "core::array::Span::<core::integer::u256>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<sepolia_asset::catalog::Entry>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<sepolia_asset::catalog::Entry>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Keys",
+    "members": [
+      {
+        "name": "spend",
+        "type": "sepolia_asset::protocol::Point"
+      },
+      {
+        "name": "view",
+        "type": "sepolia_asset::protocol::Point"
+      },
+      {
+        "name": "recovery",
+        "type": "core::integer::u256"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<core::felt252>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<core::felt252>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Exit",
+    "members": [
+      {
+        "name": "source",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "note_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "key_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "clock",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "markers",
+        "type": "core::array::Span::<core::integer::u256>"
+      },
+      {
+        "name": "amount",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "destination",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "remainder_root",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "position",
+        "type": "core::integer::u32"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "sepolia_asset::protocol::IVault",
+    "items": [
+      {
+        "type": "function",
+        "name": "profile",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "sepolia_asset::protocol::Profile"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "status",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "sepolia_asset::protocol::Status"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "custody",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "sepolia_asset::protocol::Custody"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "checkpoint",
+        "inputs": [
+          {
+            "name": "sequence",
+            "type": "core::integer::u64"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "sepolia_asset::protocol::Checkpoint"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "snapshot_root",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u256"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "catalog_root",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u256"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "catalog",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "(core::integer::u32, core::array::Array::<sepolia_asset::catalog::Entry>)"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "key_root",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::integer::u256"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "key_leaf",
+        "inputs": [
+          {
+            "name": "index",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u256"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "note_tree",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "(core::integer::u256, core::integer::u64)"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "note_root_recorded",
+        "inputs": [
+          {
+            "name": "root",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::bool"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "is_spent",
+        "inputs": [
+          {
+            "name": "marker",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::bool"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "members",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "member",
+        "inputs": [
+          {
+            "name": "index",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "sepolia_asset::protocol::Member"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "forced_exit",
+        "inputs": [
+          {
+            "name": "index",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "sepolia_asset::protocol::ForcedExit"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "deposit_record",
+        "inputs": [
+          {
+            "name": "number",
+            "type": "core::integer::u64"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "sepolia_asset::protocol::Deposit"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "decision_queue",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "(core::integer::u32, core::integer::u32)"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "decision",
+        "inputs": [
+          {
+            "name": "number",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "sepolia_asset::protocol::Decision"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "seat",
+        "inputs": [
+          {
+            "name": "role",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "slot",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "sepolia_asset::protocol::Seat"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "day_inputs",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "decisions",
+            "type": "core::integer::u32"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "sepolia_asset::protocol::DayInputs"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "close_statement",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "close",
+            "type": "sepolia_asset::protocol::Close"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u256"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "award_statement",
+        "inputs": [
+          {
+            "name": "number",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "batch_root",
+            "type": "core::integer::u256"
+          },
+          {
+            "name": "bulletin_root",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u256"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "deposit",
+        "inputs": [
+          {
+            "name": "amount",
+            "type": "core::integer::u64"
+          },
+          {
+            "name": "target",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u64"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "refund",
+        "inputs": [
+          {
+            "name": "number",
+            "type": "core::integer::u64"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "fund_day",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "amount",
+            "type": "core::integer::u64"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "refund_funding",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "publish_catalog",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "entries",
+            "type": "core::array::Span::<sepolia_asset::catalog::Entry>"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "enrol",
+        "inputs": [
+          {
+            "name": "subject",
+            "type": "core::integer::u256"
+          },
+          {
+            "name": "keys",
+            "type": "sepolia_asset::protocol::Keys"
+          },
+          {
+            "name": "proof",
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "change_keys",
+        "inputs": [
+          {
+            "name": "index",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "keys",
+            "type": "sepolia_asset::protocol::Keys"
+          },
+          {
+            "name": "proof",
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "confirm_decision",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "amount",
+            "type": "core::integer::u64"
+          },
+          {
+            "name": "score_root",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "post_decision",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "score_root",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "replace_decision",
+        "inputs": [
+          {
+            "name": "number",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "score_root",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "approve_correction",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "amount",
+            "type": "core::integer::u64"
+          },
+          {
+            "name": "score_root",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "fund_correction",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "amount",
+            "type": "core::integer::u64"
+          },
+          {
+            "name": "score_root",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u32"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "attest_inbox",
+        "inputs": [
+          {
+            "name": "day",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "inbox_root",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "attest",
+        "inputs": [
+          {
+            "name": "statement",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "lock",
+        "inputs": [
+          {
+            "name": "inbox_root",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "challenge",
+        "inputs": [
+          {
+            "name": "proof",
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "seal",
+        "inputs": [
+          {
+            "name": "close",
+            "type": "sepolia_asset::protocol::Close"
+          },
+          {
+            "name": "proof",
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "close_missed",
+        "inputs": [
+          {
+            "name": "close",
+            "type": "sepolia_asset::protocol::Close"
+          },
+          {
+            "name": "proof",
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "collect",
+        "inputs": [
+          {
+            "name": "note_root",
+            "type": "core::integer::u256"
+          },
+          {
+            "name": "marker",
+            "type": "core::integer::u256"
+          },
+          {
+            "name": "amount",
+            "type": "core::integer::u64"
+          },
+          {
+            "name": "destination",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "proof",
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "exit",
+        "inputs": [
+          {
+            "name": "exit",
+            "type": "sepolia_asset::protocol::Exit"
+          },
+          {
+            "name": "proof",
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "pause",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "resume",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "freeze",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "award",
+        "inputs": [
+          {
+            "name": "number",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "batch_root",
+            "type": "core::integer::u256"
+          },
+          {
+            "name": "bulletin_root",
+            "type": "core::integer::u256"
+          },
+          {
+            "name": "proof",
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "replace",
+        "inputs": [
+          {
+            "name": "role",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "slot",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "next",
+            "type": "sepolia_asset::protocol::Seat"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<sepolia_asset::protocol::Seat>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<sepolia_asset::protocol::Seat>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<core::starknet::contract_address::ContractAddress>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<core::starknet::contract_address::ContractAddress>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "sepolia_asset::protocol::Roles",
+    "members": [
+      {
+        "name": "funder",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "issuer",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "catalog",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "guardian",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "operators",
+        "type": "core::array::Span::<sepolia_asset::protocol::Seat>"
+      },
+      {
+        "name": "replicas",
+        "type": "core::array::Span::<core::starknet::contract_address::ContractAddress>"
+      }
+    ]
+  },
+  {
+    "type": "constructor",
+    "name": "constructor",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "sepolia_asset::protocol::Target"
+      },
+      {
+        "name": "router",
+        "type": "sepolia_asset::protocol::Target"
+      },
+      {
+        "name": "settings",
+        "type": "sepolia_asset::settings::Settings"
+      },
+      {
+        "name": "roles",
+        "type": "sepolia_asset::protocol::Roles"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_security::reentrancyguard::ReentrancyGuardComponent::Event",
+    "kind": "enum",
+    "variants": []
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::Deposited",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "number",
+        "type": "core::integer::u64",
+        "kind": "key"
+      },
+      {
+        "name": "payer",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "amount",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "target",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::Refunded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "number",
+        "type": "core::integer::u64",
+        "kind": "key"
+      },
+      {
+        "name": "payer",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      },
+      {
+        "name": "amount",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::Funded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "day",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "amount",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::CatalogPublished",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "day",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "root",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "entries",
+        "type": "core::array::Span::<sepolia_asset::catalog::Entry>",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::KeysSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "index",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "subject",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "epoch",
+        "type": "core::integer::u32",
+        "kind": "data"
+      },
+      {
+        "name": "keys",
+        "type": "sepolia_asset::protocol::Keys",
+        "kind": "data"
+      },
+      {
+        "name": "root",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::DecisionPosted",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "number",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "amount",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "score_root",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::Locked",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "day",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "inbox_root",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::Cancelled",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "day",
+        "type": "core::integer::u32",
+        "kind": "key"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::Closed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "sequence",
+        "type": "core::integer::u64",
+        "kind": "key"
+      },
+      {
+        "name": "day",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "statement",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "close",
+        "type": "sepolia_asset::protocol::Close",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::Awarded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "number",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "statement",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "batch_root",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "bulletin_root",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::LeafAppended",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "position",
+        "type": "core::integer::u64",
+        "kind": "key"
+      },
+      {
+        "name": "leaf",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "root",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::ForcedExitQueued",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "index",
+        "type": "core::integer::u32",
+        "kind": "key"
+      },
+      {
+        "name": "destination",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::Paid",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "kind",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "destination",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "amount",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "marker",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::PauseSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "paused",
+        "type": "core::bool",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::Freeze",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "day",
+        "type": "core::integer::u32",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::SeatReplaced",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "role",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "slot",
+        "type": "core::integer::u8",
+        "kind": "key"
+      },
+      {
+        "name": "next",
+        "type": "sepolia_asset::protocol::Seat",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::vault::GardenVault::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "Guard",
+        "type": "openzeppelin_security::reentrancyguard::ReentrancyGuardComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "Deposited",
+        "type": "sepolia_asset::vault::GardenVault::Deposited",
+        "kind": "nested"
+      },
+      {
+        "name": "Refunded",
+        "type": "sepolia_asset::vault::GardenVault::Refunded",
+        "kind": "nested"
+      },
+      {
+        "name": "Funded",
+        "type": "sepolia_asset::vault::GardenVault::Funded",
+        "kind": "nested"
+      },
+      {
+        "name": "CatalogPublished",
+        "type": "sepolia_asset::vault::GardenVault::CatalogPublished",
+        "kind": "nested"
+      },
+      {
+        "name": "KeysSet",
+        "type": "sepolia_asset::vault::GardenVault::KeysSet",
+        "kind": "nested"
+      },
+      {
+        "name": "DecisionPosted",
+        "type": "sepolia_asset::vault::GardenVault::DecisionPosted",
+        "kind": "nested"
+      },
+      {
+        "name": "Locked",
+        "type": "sepolia_asset::vault::GardenVault::Locked",
+        "kind": "nested"
+      },
+      {
+        "name": "Cancelled",
+        "type": "sepolia_asset::vault::GardenVault::Cancelled",
+        "kind": "nested"
+      },
+      {
+        "name": "Closed",
+        "type": "sepolia_asset::vault::GardenVault::Closed",
+        "kind": "nested"
+      },
+      {
+        "name": "Awarded",
+        "type": "sepolia_asset::vault::GardenVault::Awarded",
+        "kind": "nested"
+      },
+      {
+        "name": "LeafAppended",
+        "type": "sepolia_asset::vault::GardenVault::LeafAppended",
+        "kind": "nested"
+      },
+      {
+        "name": "ForcedExitQueued",
+        "type": "sepolia_asset::vault::GardenVault::ForcedExitQueued",
+        "kind": "nested"
+      },
+      {
+        "name": "Paid",
+        "type": "sepolia_asset::vault::GardenVault::Paid",
+        "kind": "nested"
+      },
+      {
+        "name": "PauseSet",
+        "type": "sepolia_asset::vault::GardenVault::PauseSet",
+        "kind": "nested"
+      },
+      {
+        "name": "Freeze",
+        "type": "sepolia_asset::vault::GardenVault::Freeze",
+        "kind": "nested"
+      },
+      {
+        "name": "SeatReplaced",
+        "type": "sepolia_asset::vault::GardenVault::SeatReplaced",
+        "kind": "nested"
+      }
+    ]
+  }
+]

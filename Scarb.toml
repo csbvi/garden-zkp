@@ -9,6 +9,7 @@ starknet = "=2.22.0"
 openzeppelin_token = "=4.0.1"
 openzeppelin_interfaces = "=2.2.0"
 openzeppelin_security = "=4.0.1"
+garaga = { git = "https://github.com/keep-starknet-strange/garaga.git", rev = "e63fd40d9c462e4e0554502ddddf250d1b2aa457" }
 
 [dev-dependencies]
 assert_macros = "=2.22.0"
@@ -22,3 +23,6 @@ casm = true
 
 [tool.scarb]
 allow-prebuilt-plugins = ["snforge_std"]
+
+[tool.snforge]
+max_n_steps = 100000000

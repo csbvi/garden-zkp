@@ -1,62 +1,76 @@
-# Local custody and checkpoint interfaces
+# Version 1 contracts
 
-The [local contract manifest](contracts-v0.2.0-local.json) pins the provisional ABIs. No protocol addresses, reviewed verifier keys or network confirmation policy have been selected. Do not fund or deploy these experimental contracts. Foundry tests use the fixed-supply token with a controlled chain ID and clock. The base Foundry suite uses controlled verifier responses. A [separate generated package](../proof/README.md) compiles these same sources with the proof toolchain. Its bounded test runs real entry, terminal award and frozen grant proofs through a single vault starting at a synthetic predecessor. The temporary adapters and keys have no deployment authority.
+The [manifest](contracts-v1.json) pins the interfaces. **Neither contract is deployed or audited, and no verification keys exist.** Do not send them anything of value. The [specification](v1/README.md) gives the rules, and [statements.md](v1/statements.md) says which checks belong to the vault and which to the proofs.
 
-Run these checks from the repository root using the pinned Cairo tools.
-
-```sh
-scarb fmt --check
-scarb build
-snforge test
-python3 -B scripts/abi.py
-python3 -B scripts/protocol_abi.py
-python3 -B scripts/test_verify.py
-```
-
-A reviewed change to an experimental interface may regenerate the provisional files with `python3 -B scripts/protocol_abi.py --write`. This command never rewrites the asset ABI.
-
-## Instance and readers
-
-[GardenVault](../abi/v0.2.0-local/GardenVault.json) takes two address and class pairs for the token and verifier, the rules hash, initial authority root, seven distinct roles, and an initial catalog. The constructor checks the chain ID, class hashes, precision and supply. Class hashes are rechecked at use. There is no dependency setter or admin payout. The external target must separately be audited for immutable code, correct keys, absence of proxies and a strict mapping from each relation to its verification key. A hash check alone cannot establish those properties.
-
-[CheckpointReader](../abi/v0.2.0-local/CheckpointReader.json) takes the vault address and class hash plus the expected rules hash. It checks the SRC-5 read interface, instance, policy and active sequence, then consumes checkpoints in order. Each checkpoint commits to its predecessor and statement digest using Cairo Poseidon. The first predecessor is zero. The vault has no dependency on this reader.
-
-A public observer can call `profile`, `dependencies`, `status`, `checkpoint`, `catalog_at`, `receipt_status` and `custody`. Mode codes 0 through 3 mean ordinary, paused, freeze due and frozen. Receipt codes 0 through 3 mean absent, pending, imported and refunded. Observer agreement on a successful transaction at a common accepted block, drift limits, finality depth and reorganization handling still need a separate network policy. Never treat the clock alone as off-chain finality evidence.
-
-## Responsibilities and deadlines
-
-| Actor | Capability |
+| Contract | Purpose |
 | --- | --- |
-| Payer | Deposit from the caller only. A public receipt binds the source-scoped ID, asset, amount, day and target. |
-| Funder | Fund the current known opening or an issuer-approved correction to a settled day. |
-| Issuer | Finalize an eligible sealed or frozen day once after its end and authorize separately identified additive corrections. |
-| Catalog authority | Publish a prospective catalog commitment once and lock the ordered inbox once. |
-| Guardian | Pause new exposure. Collection, freeze, authority rotation and terminal rights remain available. No resume hook exists. |
-| Three replicas | Any two distinct replicas attest the same statement digest before acceptance. |
-| Any submitter | Relay a valid proof, freeze when due or refund a pending deposit after freeze to its original payer. |
+| [GardenVault](../src/vault.cairo) | Holds the tokens, keeps the queues, the key tree, the note tree and the catalog, and accepts closes, exits and awards. It has no owner, upgrade or withdrawal by an administrator. |
+| [ProofRouter](../src/router.cairo) | Maps each proof kind to one generated verifier class. The map is set at deployment and nothing can change it. |
 
-Time offsets in the [local profile](local-v1.json) use UTC seconds. Intake ends at 72,000. Lock runs from 75,600 until 77,400, reserving at least 1,800 seconds for challenges. An authenticated omission can challenge a lock before 79,200. An ordinary seal can succeed from 79,200 until 82,800. All upper bounds are exclusive. A seal updates custody immediately and activates economically at the next opening. A missing seal permits only a zero-inbox, zero-ticket catch-up after midnight. An unresolved authenticated challenge blocks either close. The earliest deadline among a missed close, unresolved challenge and oldest unprocessed final decision enables irreversible freeze after the configured grace period. Delayed scores without a final decision do not reset or shorten that clock.
+## How a proof is checked
 
-## Verification and conservation
+The vault builds every word of a statement from its storage and from arguments it has checked. It hashes them with BN254 Poseidon and passes the result, the kind and the proof to the router. The router runs the verifier class of that kind and accepts only one public input, equal to the statement. A value at or above the field modulus is refused before it is hashed.
 
-The immutable verifier entry is `verify(statement: Span<felt252>, proof: Span<felt252>) -> felt252`. It must verify the relation and exact statement before returning the Cairo Poseidon hash of the supplied span. Malformed output, a different hash and empty proofs revert. The return digest checks the binding between the vault and its verifier. Computing this digest without validating the proof is unsafe. The dependency must be a reviewed verifier adapter.
+The vault pins the address and class hash of the token and the router and compares both again on every use.
 
-Relations start with the protocol tag, schema, chain, vault, token, rules hash, proof profile and kind. Kinds 1 and 2 use the 53 limbs of the close statement. `close_statement` reconstructs them from custody, the fixed catalog, ordered receipts, the decision queue prefix, current authority and proposed outputs. The receipt prefix commitment combines deposits and funding in acceptance order. A no-order proof must enforce unchanged positions and no entry fees. Kinds 3 through 8 cover ticket, frozen spend, omission, authority rotation, terminal award and terminal correction. These use separate domain-tagged Cairo serialization. See [typed interfaces](../src/protocol.cairo) and the [statement constructors](../src/vault.cairo).
+## Reading the vault
 
-Each seal or catch-up takes the first two outstanding decisions posted strictly before the day's scheduled lock at 75,600 seconds, or all eligible decisions if fewer. Posting order breaks ties. The inbox lock snapshots the queue tail. A late posting retains its original deadline and waits for the first eligible close, even if the lock ran late or never ran. Each posting sets its deadline to the block timestamp plus the fixed grace period. Verification and replica certification bind the selected prefix before the vault marks any day settled or advances the queue. Freeze preserves the oldest outstanding decision for individual terminal completion.
+| Call | Shows |
+| --- | --- |
+| `profile` | Settings, rules hash, context hash and pinned dependencies |
+| `status` | Mode, the oldest open day, when the last close takes effect, and the moment from which anyone may freeze |
+| `custody` | What the vault owes, by kind, and any surplus. It fails while the balance is too low. |
+| `day_inputs`, `close_statement`, `award_statement` | What the next close takes from the vault, and the digests replicas attest |
+| `checkpoint`, `snapshot_root`, `catalog_root`, `key_root`, `note_tree` | Roots. The archive holds the leaves. |
 
-For the two fields below, `H` means Cairo `poseidon_hash_span` over the listed felts. Each `Dᵢ` expands in place to three felts in order, the earning day, score commitment `rᵢ` and deadline. The head is the zero-based index of the first outstanding decision or the next insertion index when empty. Both fields use low then high u128 limbs.
+Modes are 0 normal, 1 paused, 2 freeze due and 3 frozen. Deposit states are 1 waiting, 2 credited, 3 returned and 4 refunded.
 
-| Selected decisions | `score_decisions_root` | `pending_refs_root` |
-| --- | --- | --- |
-| 0 | 0 | `H('PENDING', head, 0, 0, 0)` |
-| 1 | `r₀` | `H('PENDING', head, D₀)` |
-| 2 | `H('DECISIONS', 2, r₀, r₁)` | `H('PENDING', head, D₀, D₁)` |
+## Who can call what
 
-A closed day with an eligible catalog can receive a score even when all backing comes from carry. The proof must constrain the actual reserved amount, including zero, and consume carry at most once. Freeze also binds the current unsealed opening. Completing an ordinary decision can import only that day’s outstanding reward receipts, including zero when the budget consists entirely of carry. Corrections remain separately authorized, funded and consumed.
+| Caller | Calls |
+| --- | --- |
+| Anyone | `deposit`, `refund`, `refund_funding`, `change_keys`, `challenge`, `seal`, `close_missed`, `collect`, `exit`, `award`, `freeze`. Each needs a valid proof or a condition the vault checks. |
+| Funder | `fund_day`, `fund_correction` |
+| Issuer | `post_decision`, `replace_decision`, `approve_correction` |
+| Catalog role | `publish_catalog`, `enrol`, `lock` |
+| Guardian | `pause`, `resume`. Neither moves a deadline or stops anyone from leaving. |
+| Operators | `confirm_decision`, and `replace` for another operator's seat |
+| Replicas | `attest`, `attest_inbox`, and `replace` for another replica's seat |
 
-A close imports every confirmed receipt through the fixed cursors. New intake is disabled during the proof window. The ledger increases by the imports and decreases by newly issued tickets. Frozen completion imports only that day's outstanding rewards or the specified outstanding correction. An original ticket and a frozen spend share a single-use marker set. A partial frozen payment binds the successor commitment and its archive digest to the same statement. Two distinct replicas must attest that exact digest before marker consumption and payment. The append-only note root also commits to the verified statement digest. Missing or mismatched attestations leave the right available for retry. Tickets and fully exhausted rights require zero for both successor fields. The proof must enforce exhaustion, correct encryption, authenticated ownership and the remaining entitlement. Payments check exact sender and recipient deltas under one reentrancy guard. Unexpected surplus remains outside liabilities. A deficit blocks new custody risk and payments. The vault has no sweep.
+The vault refuses a member or promise key with a zero coordinate, which includes the identity. A proof shows that member keys are in the prime-order subgroup. **Nothing on chain shows it for promise keys.** Whoever deploys the vault or replaces an operator's seat must check this first.
 
-## Limits of this harness
+New money is refused when all recorded amounts, including what the total has already paid out, would reach 2^64. Every accepted deposit, funding and correction therefore still fits a close.
 
-The catalog presently stores aggregate commitments. Node eligibility, owner signatures, round clearance, correct allocation, score completeness, challenge evidence, authenticated encryption, note continuity, marker derivation and current-key authorization depend on the corresponding proof relations. A certificate counts distinct attesters and cannot guarantee future retrieval or organizational independence. Retention enforcement and proof of valid encrypted packages remain open. Bursts can still leave deadlines unmet. The controlled tests do not establish production capacity, economic privacy or total-outage recovery.
+A correction takes three steps: the issuer approves its day, amount and score root, two operators confirm the same values, and the funder pays. It joins the decision queue when it is paid.
+
+## Settings
+
+The constructor takes the settings in the order of `rules_order` in the [profile](v1/profile.json). They become part of the rules hash, so a proof made for other settings fails. It accepts two clocks, one with real days and one with three-hour days, and smaller sizes than the profile for development. It refuses any other network than Sepolia.
+
+## Size and cost
+
+Measured with the full profile and Scarb 2.22.0. Gas comes from local tests with a stand-in verifier. A real check adds about 27 million, and the proof adds its calldata.
+
+| Item | Measured | Network limit |
+| --- | ---: | ---: |
+| GardenVault bytecode, felts | 73,288 | 81,920 |
+| Seal of a quiet day, gas | 131 million | 1,110 million |
+| Seal of the heaviest day, gas | 372 million | 1,110 million |
+| Late award, gas | 95 million | 1,110 million |
+| Exit with eight notes and a remainder, gas | 113 million | 1,110 million |
+| Collecting a ticket, gas | 15 million | 1,110 million |
+
+The heaviest day has 16 deposits, 16 key entries, 19 forced exits, two decisions, eight spent markers and six replaced seats. The [test](../tests/limits.cairo) can be repeated with `snforge test limits --gas-report`.
+
+The bytecode is close to its limit. Marking helpers `#[inline(never)]` and reading storage through one small function for each group keep it there, so follow that pattern in changes. Package-wide compiler settings would also change the class hash of the deployed test token.
+
+## Tests
+
+`snforge test` runs everything. The stand-in verifier in [tests/support.cairo](../tests/support.cairo) accepts any statement a test claims. It exists only there and no build of the contracts includes it.
+
+- [story.cairo](../tests/story.cairo) replays the model's full story on the full profile, then its closes with rejected orders and its challenge.
+- [vectors.cairo](../tests/vectors.cairo) checks every hash, list and packing rule against the [vectors](v1/vectors.json).
+- [random.cairo](../tests/random.cairo) compares the tokens held with a separate ledger over random calls.
+- The other files break one rule at a time and check that nothing changed.
+
+After a reviewed change to the vectors run `python3 scripts/vectors.py --write`, then `scarb fmt`. After a reviewed change to an interface run `python3 scripts/protocol_abi.py --write`. That never touches the interface of the deployed token.

@@ -2,6 +2,19 @@
 version = 1
 
 [[package]]
+name = "corelib_imports"
+version = "0.1.4"
+source = "git+https://github.com/keep-starknet-strange/garaga.git?rev=e63fd40d9c462e4e0554502ddddf250d1b2aa457#e63fd40d9c462e4e0554502ddddf250d1b2aa457"
+
+[[package]]
+name = "garaga"
+version = "2.0.0"
+source = "git+https://github.com/keep-starknet-strange/garaga.git?rev=e63fd40d9c462e4e0554502ddddf250d1b2aa457#e63fd40d9c462e4e0554502ddddf250d1b2aa457"
+dependencies = [
+ "corelib_imports",
+]
+
+[[package]]
 name = "openzeppelin_access"
 version = "4.0.1"
 source = "registry+https://scarbs.xyz/"
@@ -60,6 +73,7 @@ dependencies = [
 name = "sepolia_asset"
 version = "0.1.0"
 dependencies = [
+ "garaga",
  "openzeppelin_interfaces",
  "openzeppelin_security",
  "openzeppelin_token",
