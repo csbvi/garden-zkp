@@ -14,6 +14,7 @@ python3 -B assurance/histories.py model/target/debug/vault-model --histories 60 
 | --- | --- |
 | [encodings.mjs](encodings.mjs) | Every hash, record, tree, signature and ciphertext in the [vectors](../protocol/v1/vectors.json), with published JavaScript packages. The order of fields is written there a second time. It also follows the roots and totals from one step of the story to the next. |
 | [histories.py](histories.py) | Every balance, note and rejection reason in random histories, with [reference.py](reference.py), a second version of the money rules in Python. Use `--histories` for longer runs. |
+| [capacity/](capacity/README.md) | Nothing. It measures whether three operators can prove a day with 128 members in time. It has its own tools and commands. |
 
 With `--faults`, the second check puts one deliberate mistake at a time into the Python rules. Each has to be found.
 

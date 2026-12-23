@@ -1,0 +1,142 @@
+name: Capacity measurement
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capacity-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The pinned prover against ordinary circom, value by value. Everything that
+  # takes longer waits for it. The first run also builds the two programs.
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/capacity-bin
+          key: capacity-${{ runner.os }}-${{ hashFiles('assurance/capacity/*.rs', 'assurance/capacity/run.sh') }}
+      - run: CAPACITY_BIN="$HOME/capacity-bin" bash assurance/capacity/run.sh check --out "$RUNNER_TEMP/result.json"
+  # How many messages wait for each other, and what a delay does to them.
+  rounds:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 1 ms
+            args: rounds --members 3 --slots 1 --prior 1 --deposits 1 --refresh 1 --rtt-ms 1
+          - name: 20 ms
+            args: rounds --members 3 --slots 1 --prior 1 --deposits 1 --refresh 1 --rtt-ms 20
+          - name: 4 members
+            args: rounds --members 4 --shape contributor --nodes 8 --packed 1
+          - name: 8 members
+            args: rounds --members 8 --shape contributor --nodes 8 --packed 1
+          - name: 16 members, count only
+            args: rounds --members 16 --shape contributor --nodes 8 --packed 1 --count-only
+          - name: 32 members, count only
+            args: rounds --members 32 --shape contributor --nodes 8 --packed 1 --count-only
+          - name: 64 members, count only
+            args: rounds --members 64 --shape contributor --nodes 8 --packed 1 --count-only
+          - name: 128 members, count only
+            args: rounds --members 128 --shape contributor --nodes 8 --packed 1 --count-only
+    name: rounds ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/capacity-bin
+          key: capacity-${{ runner.os }}-${{ hashFiles('assurance/capacity/*.rs', 'assurance/capacity/run.sh') }}
+      - name: Add swap for the compiler and the setup
+        run: |
+          sudo fallocate -l 48G /capacity.swap
+          sudo chmod 600 /capacity.swap
+          sudo mkswap /capacity.swap
+          sudo swapon /capacity.swap
+      - run: CAPACITY_BIN="$HOME/capacity-bin" bash assurance/capacity/run.sh ${{ matrix.args }} --out "$RUNNER_TEMP/result.json"
+  # One small day through both provers, with proofs that must verify.
+  proof:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: released prover
+            args: --members 3 --slots 1 --prior 1 --deposits 1 --refresh 1 --slow-ranges --rtt-ms 1
+          - name: joint.rs
+            args: --members 3 --slots 1 --prior 1 --deposits 1 --refresh 1 --engine library --rtt-ms 1 --rtt-ms 20
+    name: proof ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/capacity-bin
+          key: capacity-${{ runner.os }}-${{ hashFiles('assurance/capacity/*.rs', 'assurance/capacity/run.sh') }}
+      - run: CAPACITY_BIN="$HOME/capacity-bin" bash assurance/capacity/run.sh point ${{ matrix.args }} --out "$RUNNER_TEMP/result.json"
+  # The proof alone at full size. Its witness is computed in the clear and split
+  # into shares, because the joint witness is measured separately.
+  timed:
+    needs: [check, proof]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 32 members
+            args: --members 32 --shape contributor --nodes 8 --packed 1 --engine library --split-witness
+          - name: 64 members
+            args: --members 64 --shape contributor --nodes 8 --packed 1 --engine library --split-witness
+          - name: 128 members
+            args: --members 128 --shape contributor --nodes 8 --packed 1 --engine library --split-witness
+    name: timed ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/capacity-bin
+          key: capacity-${{ runner.os }}-${{ hashFiles('assurance/capacity/*.rs', 'assurance/capacity/run.sh') }}
+      - name: Add swap for the compiler and the setup
+        run: |
+          sudo fallocate -l 48G /capacity.swap
+          sudo chmod 600 /capacity.swap
+          sudo mkswap /capacity.swap
+          sudo swapon /capacity.swap
+      - run: nproc && free -m && df -h /
+      - run: CAPACITY_BIN="$HOME/capacity-bin" bash assurance/capacity/run.sh point ${{ matrix.args }} --out "$RUNNER_TEMP/result.json"
+      - if: always()
+        run: cat "$RUNNER_TEMP/result.json"

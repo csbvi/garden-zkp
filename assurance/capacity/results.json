@@ -1,0 +1,1313 @@
+{
+  "counts": {
+    "cipher=cached deposits=1 members=8": {
+      "compile_rss_mib": 1904,
+      "compile_seconds": 335.31,
+      "constraints": 383541,
+      "main": "Day(8,8,2,2,1,19,32,1,4)"
+    },
+    "cipher=cached forced=2 members=16": {
+      "compile_rss_mib": 2303,
+      "compile_seconds": 514.31,
+      "constraints": 490560,
+      "main": "Day(16,8,2,2,8,2,32,1,4)"
+    },
+    "cipher=cached forced=2 members=4": {
+      "compile_rss_mib": 1343,
+      "compile_seconds": 287.04,
+      "constraints": 297472,
+      "main": "Day(4,8,2,2,8,2,32,1,4)"
+    },
+    "cipher=cached forced=2 members=8": {
+      "compile_rss_mib": 1702,
+      "compile_seconds": 354.79,
+      "constraints": 363932,
+      "main": "Day(8,8,2,2,8,2,32,1,4)"
+    },
+    "cipher=cached forced=8 members=16": {
+      "compile_rss_mib": 2354,
+      "compile_seconds": 532.96,
+      "constraints": 498564,
+      "main": "Day(16,8,2,2,8,8,32,1,4)"
+    },
+    "cipher=cached forced=8 members=4": {
+      "compile_rss_mib": 1355,
+      "compile_seconds": 297.01,
+      "constraints": 307700,
+      "main": "Day(4,8,2,2,8,8,32,1,4)"
+    },
+    "cipher=cached forced=8 members=8": {
+      "compile_rss_mib": 1740,
+      "compile_seconds": 362.91,
+      "constraints": 371498,
+      "main": "Day(8,8,2,2,8,8,32,1,4)"
+    },
+    "cipher=cached history=20 members=8": {
+      "compile_rss_mib": 1832,
+      "compile_seconds": 296.69,
+      "constraints": 363337,
+      "main": "Day(8,8,2,2,8,19,20,1,4)"
+    },
+    "cipher=cached members=10": {
+      "compile_rss_mib": 2102,
+      "compile_seconds": 378.09,
+      "constraints": 426370,
+      "main": "Day(10,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=16": {
+      "compile_rss_mib": 2433,
+      "compile_seconds": 571.49,
+      "constraints": 514438,
+      "main": "Day(16,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=3": {
+      "compile_rss_mib": 1549,
+      "compile_seconds": 203.39,
+      "constraints": 307923,
+      "main": "Day(3,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=32": {
+      "compile_rss_mib": 3734,
+      "compile_seconds": 1392.56,
+      "constraints": 763867,
+      "main": "Day(32,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=4": {
+      "compile_rss_mib": 1510,
+      "compile_seconds": 307.25,
+      "constraints": 321890,
+      "main": "Day(4,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=8": {
+      "compile_rss_mib": 1918,
+      "compile_seconds": 233.83,
+      "constraints": 386569,
+      "main": "Day(8,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 nodes=1": {
+      "compile_rss_mib": 1674,
+      "compile_seconds": 228.16,
+      "constraints": 363878,
+      "main": "Day(8,8,1,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 nodes=3": {
+      "compile_rss_mib": 1854,
+      "compile_seconds": 370.13,
+      "constraints": 404975,
+      "main": "Day(8,8,3,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 prior=1": {
+      "compile_rss_mib": 1672,
+      "compile_seconds": 331.07,
+      "constraints": 358899,
+      "main": "Day(8,8,2,1,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 prior=3": {
+      "compile_rss_mib": 1900,
+      "compile_seconds": 411.81,
+      "constraints": 410391,
+      "main": "Day(8,8,2,3,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 refresh=1": {
+      "compile_rss_mib": 1904,
+      "compile_seconds": 311.28,
+      "constraints": 374524,
+      "main": "Day(8,8,2,2,8,19,32,1,1)"
+    },
+    "cipher=cached members=8 slots=16": {
+      "compile_rss_mib": 2744,
+      "compile_seconds": 644.71,
+      "constraints": 635819,
+      "main": "Day(8,16,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 slots=4": {
+      "compile_rss_mib": 1484,
+      "compile_seconds": 147.01,
+      "constraints": 257622,
+      "main": "Day(8,4,2,2,8,19,32,1,4)"
+    },
+    "cipher=daily members=16": {
+      "compile_rss_mib": 2521,
+      "compile_seconds": 579.14,
+      "constraints": 569378,
+      "main": "Day(16,8,2,2,8,19,32,0,16)"
+    },
+    "cipher=daily members=4": {
+      "compile_rss_mib": 1626,
+      "compile_seconds": 174.48,
+      "constraints": 323618,
+      "main": "Day(4,8,2,2,8,19,32,0,4)"
+    },
+    "cipher=daily members=8": {
+      "compile_rss_mib": 1845,
+      "compile_seconds": 386.58,
+      "constraints": 406033,
+      "main": "Day(8,8,2,2,8,19,32,0,8)"
+    },
+    "cipher=split members=16": {
+      "compile_rss_mib": 2064,
+      "compile_seconds": 320.53,
+      "constraints": 430006,
+      "main": "Day(16,8,2,2,8,19,32,9,4)"
+    },
+    "cipher=split members=4": {
+      "compile_rss_mib": 1403,
+      "compile_seconds": 265.01,
+      "constraints": 300782,
+      "main": "Day(4,8,2,2,8,19,32,9,4)"
+    },
+    "cipher=split members=8": {
+      "compile_rss_mib": 1737,
+      "compile_seconds": 223.71,
+      "constraints": 344353,
+      "main": "Day(8,8,2,2,8,19,32,9,4)"
+    }
+  },
+  "node_counts": {
+    "cipher=cached members=16 nodes=4": {
+      "compile_rss_mib": 2863,
+      "compile_seconds": 614.44,
+      "constraints": 597580,
+      "main": "Day(16,8,4,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=16 nodes=4 shape=contributor": {
+      "compile_rss_mib": 2868,
+      "compile_seconds": 376.04,
+      "constraints": 581980,
+      "main": "Day(16,8,4,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=4 nodes=16": {
+      "compile_rss_mib": 2437,
+      "compile_seconds": 405.67,
+      "constraints": 531360,
+      "main": "Day(4,8,16,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=4 nodes=4": {
+      "compile_rss_mib": 1666,
+      "compile_seconds": 347.62,
+      "constraints": 354900,
+      "main": "Day(4,8,4,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=4 nodes=4 shape=contributor": {
+      "compile_rss_mib": 1671,
+      "compile_seconds": 216.9,
+      "constraints": 347136,
+      "main": "Day(4,8,4,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=4 nodes=8": {
+      "compile_rss_mib": 1717,
+      "compile_seconds": 297.92,
+      "constraints": 406516,
+      "main": "Day(4,8,8,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=4 nodes=8 shape=contributor": {
+      "compile_rss_mib": 1827,
+      "compile_seconds": 168.39,
+      "constraints": 387836,
+      "main": "Day(4,8,8,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=4 shape=contributor": {
+      "compile_rss_mib": 1601,
+      "compile_seconds": 119.82,
+      "constraints": 319454,
+      "main": "Day(4,8,2,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=8 nodes=16": {
+      "compile_rss_mib": 3382,
+      "compile_seconds": 979.87,
+      "constraints": 704479,
+      "main": "Day(8,8,16,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=8 nodes=4": {
+      "compile_rss_mib": 2062,
+      "compile_seconds": 160.63,
+      "constraints": 436291,
+      "main": "Day(8,8,4,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=8 nodes=4 shape=contributor": {
+      "compile_rss_mib": 2039,
+      "compile_seconds": 141.21,
+      "constraints": 425767,
+      "main": "Day(8,8,4,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=8 nodes=8": {
+      "compile_rss_mib": 2347,
+      "compile_seconds": 304.02,
+      "constraints": 513795,
+      "main": "Day(8,8,8,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=8 nodes=8 shape=contributor": {
+      "compile_rss_mib": 2289,
+      "compile_seconds": 201.11,
+      "constraints": 488075,
+      "main": "Day(8,8,8,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=8 shape=contributor": {
+      "compile_rss_mib": 1912,
+      "compile_seconds": 238.66,
+      "constraints": 383093,
+      "main": "Day(8,8,2,2,8,19,32,1,4,1)"
+    }
+  },
+  "packed_counts": {
+    "m=16 k=8 packed=1 O2": {
+      "compile_rss_mib": 2838,
+      "compile_seconds": 325.55,
+      "constraints": 614920,
+      "main": "Day(16,8,8,2,8,19,32,1,4,1,1)",
+      "nonzero": [
+        2786408,
+        4305755,
+        2596531
+      ],
+      "r1cs_bytes": 361091424,
+      "rows": 614920,
+      "wires": 614911
+    },
+    "m=4 k=2 packed=1 O2": {
+      "compile_rss_mib": 1548,
+      "compile_seconds": 144.85,
+      "constraints": 311222,
+      "main": "Day(4,8,2,2,8,19,32,1,4,1,1)",
+      "nonzero": [
+        1168848,
+        1826277,
+        1542781
+      ],
+      "r1cs_bytes": 169592424,
+      "rows": 311222,
+      "setup": {
+        "domain_power": 19,
+        "phase1_seconds": 46.2,
+        "setup_rss_mib": 3194,
+        "setup_seconds": 694.2,
+        "zkey_bytes": 265062560
+      },
+      "wires": 311629
+    },
+    "m=4 k=8 packed=1 O2": {
+      "compile_rss_mib": 1723,
+      "compile_seconds": 133.95,
+      "constraints": 370604,
+      "main": "Day(4,8,8,2,8,19,32,1,4,1,1)",
+      "nonzero": [
+        1499092,
+        2315633,
+        1686963
+      ],
+      "r1cs_bytes": 205475160,
+      "rows": 370604,
+      "wires": 370879
+    },
+    "m=8 k=8 packed=1 O1": {
+      "compile_rss_mib": 1138,
+      "compile_seconds": 32.15,
+      "constraints": 1031408,
+      "main": "Day(8,8,8,2,8,19,32,1,4,1,1)",
+      "nonzero": [
+        782075,
+        528949,
+        2718450
+      ],
+      "r1cs_bytes": 165689848,
+      "rows": 1031408,
+      "wires": 1031472
+    },
+    "m=8 k=8 packed=1 O2": {
+      "compile_rss_mib": 2084,
+      "compile_seconds": 265.99,
+      "constraints": 452395,
+      "main": "Day(8,8,8,2,8,19,32,1,4,1,1)",
+      "nonzero": [
+        1926230,
+        2970809,
+        1993872
+      ],
+      "r1cs_bytes": 257122272,
+      "rows": 452395,
+      "wires": 452578
+    }
+  },
+  "parts": {
+    "8 scalars as 16 limbs": {
+      "compile_rss_mib": 137,
+      "compile_seconds": 0.41,
+      "constraints": 4120,
+      "main": "Direct(8)"
+    },
+    "account leaf": {
+      "compile_rss_mib": 167,
+      "compile_seconds": 0.54,
+      "constraints": 399,
+      "main": "AccountLeaf(2)"
+    },
+    "batch proof, 32 of 128 records": {
+      "compile_rss_mib": 2070,
+      "compile_seconds": 210.59,
+      "constraints": 321482,
+      "main": "Batch(32, 128, 8, 2, 2)"
+    },
+    "batch proof, 64 of 128 records": {
+      "compile_rss_mib": 3874,
+      "compile_seconds": 1463.42,
+      "constraints": 641688,
+      "main": "Batch(64, 128, 8, 2, 2)"
+    },
+    "chained hash of 109 fields": {
+      "compile_rss_mib": 247,
+      "compile_seconds": 5.65,
+      "constraints": 26157,
+      "main": "Chain(109)"
+    },
+    "chained hash of 45 fields": {
+      "compile_rss_mib": 188,
+      "compile_seconds": 2.37,
+      "constraints": 10797,
+      "main": "Chain(45)"
+    },
+    "chained hash of 8 fields": {
+      "compile_rss_mib": 153,
+      "compile_seconds": 0.69,
+      "constraints": 1917,
+      "main": "Chain(8)"
+    },
+    "exit, 1 note": {
+      "compile_rss_mib": 503,
+      "compile_seconds": 6.93,
+      "constraints": 23891,
+      "main": "Exit(1, 128, 2, 9, 32)"
+    },
+    "exit, 8 notes": {
+      "compile_rss_mib": 799,
+      "compile_seconds": 30.01,
+      "constraints": 118238,
+      "main": "Exit(8, 128, 2, 9, 32)"
+    },
+    "floor division with remainder": {
+      "compile_rss_mib": 117,
+      "compile_seconds": 0.23,
+      "constraints": 193,
+      "main": "Floor(64)"
+    },
+    "grant commitment": {
+      "compile_rss_mib": 199,
+      "compile_seconds": 0.77,
+      "constraints": 540,
+      "main": "Grant(2)"
+    },
+    "key exchange": {
+      "compile_rss_mib": 134,
+      "compile_seconds": 0.58,
+      "constraints": 3052,
+      "main": "Exchange()"
+    },
+    "key leaf": {
+      "compile_rss_mib": 166,
+      "compile_seconds": 0.54,
+      "constraints": 414,
+      "main": "KeyLeaf()"
+    },
+    "note path, 9 + 1 + 32 hashes": {
+      "compile_rss_mib": 184,
+      "compile_seconds": 2.1,
+      "constraints": 10159,
+      "main": "NotePath(9, 32)"
+    },
+    "order slot, scans excluded": {
+      "compile_rss_mib": 476,
+      "compile_seconds": 6.2,
+      "constraints": 28476,
+      "main": "Slot(2, 7, 9, 32)"
+    },
+    "plain record commitment": {
+      "compile_rss_mib": 186,
+      "compile_seconds": 1.24,
+      "constraints": 2142,
+      "main": "Plain(49)"
+    },
+    "record commitment only": {
+      "compile_rss_mib": 183,
+      "compile_seconds": 1.45,
+      "constraints": 2649,
+      "main": "RecordLeaf(54)"
+    },
+    "record exactly as drafted, 49 words": {
+      "compile_rss_mib": 296,
+      "compile_seconds": 7.93,
+      "constraints": 36084,
+      "main": "DraftRecord(49)"
+    },
+    "record, 49 words": {
+      "compile_rss_mib": 210,
+      "compile_seconds": 2.57,
+      "constraints": 7398,
+      "main": "Record(49)"
+    },
+    "salt": {
+      "compile_rss_mib": 153,
+      "compile_seconds": 0.37,
+      "constraints": 294,
+      "main": "Salt()"
+    },
+    "selection among 128": {
+      "compile_rss_mib": 128,
+      "compile_seconds": 0.38,
+      "constraints": 136,
+      "main": "Select(128)"
+    },
+    "signature": {
+      "compile_rss_mib": 175,
+      "compile_seconds": 0.85,
+      "constraints": 4251,
+      "main": "Signature()"
+    },
+    "ticket commitment": {
+      "compile_rss_mib": 166,
+      "compile_seconds": 0.5,
+      "constraints": 399,
+      "main": "Ticket()"
+    },
+    "tree node": {
+      "compile_rss_mib": 147,
+      "compile_seconds": 0.41,
+      "constraints": 241,
+      "main": "Path(1)"
+    },
+    "wide digest of 110 fields": {
+      "compile_rss_mib": 219,
+      "compile_seconds": 3.24,
+      "constraints": 4839,
+      "main": "Digest(110)"
+    },
+    "wide digest of 45 fields": {
+      "compile_rss_mib": 222,
+      "compile_seconds": 1.65,
+      "constraints": 1824,
+      "main": "Digest(45)"
+    }
+  },
+  "rounds": {
+    "cipher=cached deposits=1 members=3 prior=1 refresh=1 slots=1 rtt_ms=1": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops": 131912,
+      "hops_batched": 7706,
+      "hops_in_order": 131894,
+      "joint_wrong": 0,
+      "largest_batch": 1011,
+      "main": "Day(3,1,2,1,1,19,32,1,1,0,0)",
+      "messages": 133981,
+      "operations": {
+        "assert": 1968,
+        "bits": 111,
+        "equal": 1986,
+        "int_div": 7,
+        "inverse": 1899,
+        "mul": 81916,
+        "shift": 42
+      },
+      "plain_wrong": 0,
+      "runs": [
+        {
+          "one_way_ms": 0.0,
+          "seconds": 6.446242978
+        },
+        {
+          "one_way_ms": 0.5,
+          "seconds": 71.106059233
+        }
+      ],
+      "same": true,
+      "sent_bytes": 169805485,
+      "values": 85959
+    },
+    "cipher=cached deposits=1 members=3 prior=1 refresh=1 slots=1 rtt_ms=20": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops": 131909,
+      "hops_batched": 7706,
+      "hops_in_order": 131894,
+      "joint_wrong": 0,
+      "largest_batch": 1011,
+      "main": "Day(3,1,2,1,1,19,32,1,1,0,0)",
+      "messages": 133981,
+      "operations": {
+        "assert": 1968,
+        "bits": 111,
+        "equal": 1986,
+        "int_div": 7,
+        "inverse": 1899,
+        "mul": 81916,
+        "shift": 42
+      },
+      "plain_wrong": 0,
+      "runs": [
+        {
+          "one_way_ms": 0.0,
+          "seconds": 6.276497319
+        },
+        {
+          "one_way_ms": 10.0,
+          "seconds": 1324.218184233
+        }
+      ],
+      "same": true,
+      "sent_bytes": 169805475,
+      "values": 85959
+    },
+    "cipher=cached members=128 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops_batched": 8706,
+      "hops_in_order": 2481979,
+      "largest_batch": 42067,
+      "operations": {
+        "assert": 13086,
+        "bits": 12342,
+        "equal": 14218,
+        "int_div": 98,
+        "inverse": 13744,
+        "mul": 2060949,
+        "shift": 6848
+      },
+      "values": 6312920
+    },
+    "cipher=cached members=16 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "hops_batched": 8314,
+      "hops_in_order": 845522,
+      "largest_batch": 6251,
+      "operations": {
+        "assert": 13086,
+        "bits": 2150,
+        "equal": 13322,
+        "int_div": 98,
+        "inverse": 12848,
+        "mul": 502556,
+        "shift": 1024
+      },
+      "values": 1396701
+    },
+    "cipher=cached members=32 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops_batched": 8510,
+      "hops_in_order": 1083336,
+      "largest_batch": 11355,
+      "operations": {
+        "assert": 13086,
+        "bits": 3606,
+        "equal": 13450,
+        "int_div": 98,
+        "inverse": 12976,
+        "mul": 729218,
+        "shift": 1856
+      },
+      "values": 2109644
+    },
+    "cipher=cached members=4 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops": 664892,
+      "hops_batched": 8118,
+      "hops_in_order": 661648,
+      "joint_wrong": 0,
+      "largest_batch": 5875,
+      "main": "Day(4,8,8,2,8,19,32,1,4,1,1)",
+      "messages": 676220,
+      "operations": {
+        "assert": 13086,
+        "bits": 1058,
+        "equal": 13226,
+        "int_div": 98,
+        "inverse": 12752,
+        "mul": 327046,
+        "shift": 400
+      },
+      "plain_wrong": 0,
+      "runs": [
+        {
+          "one_way_ms": 0.0,
+          "seconds": 43.411227649
+        }
+      ],
+      "same": true,
+      "sent_bytes": 1356668619,
+      "values": 370879
+    },
+    "cipher=cached members=64 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "hops_batched": 8510,
+      "hops_in_order": 1549794,
+      "largest_batch": 21779,
+      "operations": {
+        "assert": 13086,
+        "bits": 6518,
+        "equal": 13706,
+        "int_div": 98,
+        "inverse": 13232,
+        "mul": 1173372,
+        "shift": 3520
+      },
+      "values": 3511946
+    },
+    "cipher=cached members=8 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops": 726029,
+      "hops_batched": 8118,
+      "hops_in_order": 723276,
+      "joint_wrong": 0,
+      "largest_batch": 5233,
+      "main": "Day(8,8,8,2,8,19,32,1,4,1,1)",
+      "messages": 738628,
+      "operations": {
+        "assert": 13086,
+        "bits": 1422,
+        "equal": 13258,
+        "int_div": 98,
+        "inverse": 12784,
+        "mul": 385886,
+        "shift": 608
+      },
+      "plain_wrong": 0,
+      "runs": [
+        {
+          "one_way_ms": 0.0,
+          "seconds": 46.601357896
+        }
+      ],
+      "same": true,
+      "sent_bytes": 1387864194,
+      "values": 452578
+    }
+  },
+  "timed": {
+    "cipher=cached deposits=1 members=3 prior=1 refresh=1 slots=1 engine=command": {
+      "altered_outputs_rejected": 1,
+      "compile_host_peak_mib": 979,
+      "compile_rss_mib": 1119,
+      "compile_seconds": 11.31,
+      "constraints": 85849,
+      "counted": {
+        "proof": {
+          "cpu_seconds_per_party": 5.9,
+          "frames_per_party": [
+            9,
+            9,
+            9
+          ],
+          "joint_seconds": 4.3,
+          "peak_rss_mib": 319,
+          "seconds": 4.52,
+          "sent_bytes_per_party": [
+            848,
+            848,
+            784
+          ]
+        },
+        "witness": {
+          "cpu_seconds_per_party": 26.7,
+          "frames_per_party": [
+            125571,
+            133883,
+            133981
+          ],
+          "joint_seconds": 10.73,
+          "peak_rss_mib": 1069,
+          "seconds": 28.21,
+          "sent_bytes_per_party": [
+            6648140,
+            170876603,
+            40763848
+          ]
+        }
+      },
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "delayed": [
+        {
+          "proof": {
+            "cpu_seconds_per_party": 5.9,
+            "frames_per_party": [
+              9,
+              9,
+              9
+            ],
+            "joint_seconds": 4.32,
+            "peak_rss_mib": 307,
+            "seconds": 4.57,
+            "sent_bytes_per_party": [
+              848,
+              848,
+              784
+            ]
+          },
+          "rtt_ms": 1.0,
+          "witness": {
+            "cpu_seconds_per_party": 27.2,
+            "frames_per_party": [
+              125571,
+              133883,
+              133981
+            ],
+            "joint_seconds": 86.51,
+            "peak_rss_mib": 1068,
+            "seconds": 104.51,
+            "sent_bytes_per_party": [
+              6648186,
+              170876622,
+              40763794
+            ]
+          }
+        }
+      ],
+      "engine": "command",
+      "inputs": 276,
+      "main": "Day(3,1,2,1,1,19,32,1,1,0,0)",
+      "network": "loopback, one host",
+      "point": {
+        "cipher": "cached",
+        "deposits": 1,
+        "forced": 19,
+        "history": 32,
+        "members": 3,
+        "nodes": 2,
+        "packed": 0,
+        "prior": 1,
+        "refresh": 1,
+        "shape": "node",
+        "slots": 1
+      },
+      "proof_bytes": 722,
+      "public_bytes": 81,
+      "public_inputs": 1,
+      "repeats": 1,
+      "runs": [
+        {
+          "daily_seconds": 31.6,
+          "proof": {
+            "cpu_seconds_per_party": 5.9,
+            "joint_seconds": 4.31,
+            "peak_rss_mib": 310,
+            "seconds": 4.6
+          },
+          "witness": {
+            "cpu_seconds_per_party": 27.3,
+            "joint_seconds": 7.89,
+            "peak_rss_mib": 1067,
+            "seconds": 26.53
+          }
+        }
+      ],
+      "setup": {
+        "domain_power": 17,
+        "host_peak_mib": 838,
+        "phase1_seconds": 18.5,
+        "setup_rss_mib": 1124,
+        "setup_seconds": 201.3,
+        "zkey_bytes": 84481416
+      },
+      "share_seconds": 0.16,
+      "simplification": 2,
+      "status": "complete",
+      "verify_seconds": 0.27,
+      "witness_without_num2bits_path": {
+        "cpu_seconds_per_party": 41.5,
+        "joint_seconds": 30.66,
+        "peak_rss_mib": 1069,
+        "seconds": 49.12
+      }
+    },
+    "cipher=cached deposits=1 members=3 prior=1 refresh=1 slots=1 engine=library": {
+      "altered_outputs_rejected": 1,
+      "compile_host_peak_mib": 1033,
+      "compile_rss_mib": 1115,
+      "compile_seconds": 11.62,
+      "constraints": 85849,
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "delayed": [
+        {
+          "proof": {
+            "cpu_seconds_all_parties": 15.6,
+            "host_peak_mib": 441,
+            "joint_seconds": 3.92,
+            "load_seconds": 0.13,
+            "messages_per_party": [
+              9,
+              9,
+              9
+            ],
+            "peak_rss_mib_all_parties": 453,
+            "seconds": 4.14,
+            "sent_bytes_per_party": [
+              784,
+              816,
+              784
+            ]
+          },
+          "rtt_ms": 1.0,
+          "witness": {
+            "cpu_seconds_all_parties": 20.2,
+            "host_peak_mib": 386,
+            "joint_seconds": 83.36,
+            "load_seconds": 0.06,
+            "messages_per_party": [
+              125571,
+              133883,
+              133981
+            ],
+            "peak_rss_mib_all_parties": 518,
+            "seconds": 83.54,
+            "sent_bytes_per_party": [
+              6648104,
+              170876615,
+              40763782
+            ]
+          }
+        },
+        {
+          "proof": {
+            "cpu_seconds_all_parties": 15.3,
+            "host_peak_mib": 443,
+            "joint_seconds": 3.93,
+            "load_seconds": 0.15,
+            "messages_per_party": [
+              9,
+              9,
+              9
+            ],
+            "peak_rss_mib_all_parties": 419,
+            "seconds": 4.35,
+            "sent_bytes_per_party": [
+              784,
+              816,
+              784
+            ]
+          },
+          "rtt_ms": 20.0,
+          "witness": {
+            "cpu_seconds_all_parties": 30.3,
+            "host_peak_mib": 462,
+            "joint_seconds": 1347.09,
+            "load_seconds": 0.07,
+            "messages_per_party": [
+              125571,
+              133883,
+              133981
+            ],
+            "peak_rss_mib_all_parties": 518,
+            "seconds": 1347.42,
+            "sent_bytes_per_party": [
+              6648112,
+              170876576,
+              40763818
+            ]
+          }
+        }
+      ],
+      "engine": "library",
+      "inputs": 276,
+      "main": "Day(3,1,2,1,1,19,32,1,1,0,0)",
+      "network": "loopback, one host",
+      "point": {
+        "cipher": "cached",
+        "deposits": 1,
+        "forced": 19,
+        "history": 32,
+        "members": 3,
+        "nodes": 2,
+        "packed": 0,
+        "prior": 1,
+        "refresh": 1,
+        "shape": "node",
+        "slots": 1
+      },
+      "proof_bytes": 720,
+      "prover_compile": {
+        "bytes": 35073875,
+        "host_peak_mib": 870,
+        "rss_mib": 1065,
+        "seconds": 11.89
+      },
+      "public_bytes": 81,
+      "public_inputs": 1,
+      "repeats": 1,
+      "runs": [
+        {
+          "daily_seconds": 12.5,
+          "proof": {
+            "cpu_seconds_all_parties": 15.4,
+            "host_peak_mib": 348,
+            "joint_seconds": 3.87,
+            "load_seconds": 0.12,
+            "messages_per_party": [
+              9,
+              9,
+              9
+            ],
+            "peak_rss_mib_all_parties": 411,
+            "seconds": 4.06,
+            "sent_bytes_per_party": [
+              784,
+              816,
+              784
+            ]
+          },
+          "witness": {
+            "cpu_seconds_all_parties": 18.4,
+            "host_peak_mib": 318,
+            "joint_seconds": 7.85,
+            "load_seconds": 0.06,
+            "messages_per_party": [
+              125571,
+              133883,
+              133981
+            ],
+            "peak_rss_mib_all_parties": 518,
+            "seconds": 7.96,
+            "sent_bytes_per_party": [
+              6648099,
+              170876536,
+              40763801
+            ]
+          }
+        }
+      ],
+      "setup": {
+        "domain_power": 17,
+        "host_peak_mib": 870,
+        "phase1_seconds": 20.0,
+        "setup_rss_mib": 1106,
+        "setup_seconds": 167.4,
+        "zkey_bytes": 84481416
+      },
+      "share_seconds": 0.17,
+      "simplification": 2,
+      "status": "complete",
+      "verify_seconds": 0.26
+    },
+    "cipher=cached members=128 nodes=8 packed=1 shape=contributor": {
+      "altered_outputs_rejected": 1,
+      "compile_host_peak_mib": 17949,
+      "compile_rss_mib": 14989,
+      "compile_seconds": 588.45,
+      "constraints": 2814582,
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "engine": "library",
+      "inputs": 6271,
+      "main": "Day(128,8,8,2,8,19,32,1,4,1,1)",
+      "network": "loopback, one host",
+      "point": {
+        "cipher": "cached",
+        "deposits": 8,
+        "forced": 19,
+        "history": 32,
+        "members": 128,
+        "nodes": 8,
+        "packed": 1,
+        "prior": 2,
+        "refresh": 4,
+        "shape": "contributor",
+        "slots": 8
+      },
+      "proof_bytes": 725,
+      "public_bytes": 81,
+      "public_inputs": 1,
+      "repeats": 1,
+      "runs": [
+        {
+          "proof": {
+            "cpu_seconds_all_parties": 721.8,
+            "host_peak_mib": 9178,
+            "joint_seconds": 190.11,
+            "load_seconds": 5.87,
+            "messages_per_party": [
+              10,
+              10,
+              10
+            ],
+            "peak_rss_mib_all_parties": 8991,
+            "seconds": 197.43,
+            "sent_bytes_per_party": [
+              89972352,
+              89972384,
+              89972352
+            ]
+          },
+          "proof_apart": {
+            "cpu_seconds_per_party": 263.2,
+            "peak_rss_mib": 5543,
+            "seconds": 262.85
+          },
+          "witness": {
+            "compile_seconds": 559.73,
+            "rss_mib": 768,
+            "seconds": 9.82,
+            "source": "ordinary circom in the clear, then split into shares",
+            "split_seconds": 13.0
+          }
+        }
+      ],
+      "setup": {
+        "domain_power": 22,
+        "host_peak_mib": 33597,
+        "phase1_seconds": 701.7,
+        "setup_rss_mib": 14949,
+        "setup_seconds": 12414.2,
+        "zkey_bytes": 2936078728
+      },
+      "share_seconds": 0,
+      "simplification": 2,
+      "status": "complete",
+      "verify_seconds": 0.38
+    },
+    "cipher=cached members=32 nodes=8 packed=1 shape=contributor": {
+      "altered_outputs_rejected": 1,
+      "compile_host_peak_mib": 5327,
+      "compile_rss_mib": 5642,
+      "compile_seconds": 122.54,
+      "constraints": 933229,
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "engine": "library",
+      "inputs": 2583,
+      "main": "Day(32,8,8,2,8,19,32,1,4,1,1)",
+      "network": "loopback, one host",
+      "point": {
+        "cipher": "cached",
+        "deposits": 8,
+        "forced": 19,
+        "history": 32,
+        "members": 32,
+        "nodes": 8,
+        "packed": 1,
+        "prior": 2,
+        "refresh": 4,
+        "shape": "contributor",
+        "slots": 8
+      },
+      "proof_bytes": 724,
+      "public_bytes": 81,
+      "public_inputs": 1,
+      "repeats": 1,
+      "runs": [
+        {
+          "proof": {
+            "cpu_seconds_all_parties": 188.2,
+            "host_peak_mib": 3072,
+            "joint_seconds": 48.86,
+            "load_seconds": 1.72,
+            "messages_per_party": [
+              10,
+              10,
+              10
+            ],
+            "peak_rss_mib_all_parties": 2879,
+            "seconds": 51.0,
+            "sent_bytes_per_party": [
+              29850720,
+              29850752,
+              29850720
+            ]
+          },
+          "proof_apart": {
+            "cpu_seconds_per_party": 68.4,
+            "peak_rss_mib": 2462,
+            "seconds": 53.12
+          },
+          "witness": {
+            "compile_seconds": 120.26,
+            "rss_mib": 378,
+            "seconds": 3.14,
+            "source": "ordinary circom in the clear, then split into shares",
+            "split_seconds": 3.24
+          }
+        }
+      ],
+      "setup": {
+        "domain_power": 20,
+        "host_peak_mib": 7284,
+        "phase1_seconds": 145.5,
+        "setup_rss_mib": 7556,
+        "setup_seconds": 2419.5,
+        "zkey_bytes": 873832624
+      },
+      "share_seconds": 0,
+      "simplification": 2,
+      "status": "complete",
+      "verify_seconds": 0.31
+    },
+    "cipher=cached members=64 nodes=8 packed=1 shape=contributor": {
+      "altered_outputs_rejected": 1,
+      "compile_host_peak_mib": 9240,
+      "compile_rss_mib": 9494,
+      "compile_seconds": 169.26,
+      "constraints": 1560606,
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "engine": "library",
+      "inputs": 3815,
+      "main": "Day(64,8,8,2,8,19,32,1,4,1,1)",
+      "network": "loopback, one host",
+      "point": {
+        "cipher": "cached",
+        "deposits": 8,
+        "forced": 19,
+        "history": 32,
+        "members": 64,
+        "nodes": 8,
+        "packed": 1,
+        "prior": 2,
+        "refresh": 4,
+        "shape": "contributor",
+        "slots": 8
+      },
+      "proof_bytes": 723,
+      "public_bytes": 81,
+      "public_inputs": 1,
+      "repeats": 1,
+      "runs": [
+        {
+          "proof": {
+            "cpu_seconds_all_parties": 246.8,
+            "host_peak_mib": 4943,
+            "joint_seconds": 63.75,
+            "load_seconds": 2.28,
+            "messages_per_party": [
+              10,
+              10,
+              10
+            ],
+            "peak_rss_mib_all_parties": 4862,
+            "seconds": 66.69,
+            "sent_bytes_per_party": [
+              49899648,
+              49899680,
+              49899648
+            ]
+          },
+          "proof_apart": {
+            "cpu_seconds_per_party": 90.8,
+            "peak_rss_mib": 3669,
+            "seconds": 71.72
+          },
+          "witness": {
+            "compile_seconds": 163.76,
+            "rss_mib": 529,
+            "seconds": 4.72,
+            "source": "ordinary circom in the clear, then split into shares",
+            "split_seconds": 4.35
+          }
+        }
+      ],
+      "setup": {
+        "domain_power": 21,
+        "host_peak_mib": 13059,
+        "phase1_seconds": 250.7,
+        "setup_rss_mib": 13205,
+        "setup_seconds": 3373.6,
+        "zkey_bytes": 1549075104
+      },
+      "share_seconds": 0,
+      "simplification": 2,
+      "status": "complete",
+      "verify_seconds": 0.24
+    }
+  },
+  "widths": {
+    "Cipher(3)": {
+      "compile_rss_mib": 149,
+      "compile_seconds": 1.01,
+      "constraints": 525,
+      "main": "Cipher(3)"
+    },
+    "Cipher(6)": {
+      "compile_rss_mib": 149,
+      "compile_seconds": 1.09,
+      "constraints": 789,
+      "main": "Cipher(6)"
+    },
+    "Poseidon(10)": {
+      "compile_rss_mib": 179,
+      "compile_seconds": 1.45,
+      "constraints": 459,
+      "main": "Poseidon(10)"
+    },
+    "Poseidon(11)": {
+      "compile_rss_mib": 172,
+      "compile_seconds": 1.23,
+      "constraints": 465,
+      "main": "Poseidon(11)"
+    },
+    "Poseidon(12)": {
+      "compile_rss_mib": 184,
+      "compile_seconds": 1.64,
+      "constraints": 504,
+      "main": "Poseidon(12)"
+    },
+    "Poseidon(13)": {
+      "compile_rss_mib": 196,
+      "compile_seconds": 2.01,
+      "constraints": 543,
+      "main": "Poseidon(13)"
+    },
+    "Poseidon(14)": {
+      "compile_rss_mib": 184,
+      "compile_seconds": 1.64,
+      "constraints": 537,
+      "main": "Poseidon(14)"
+    },
+    "Poseidon(15)": {
+      "compile_rss_mib": 196,
+      "compile_seconds": 1.73,
+      "constraints": 573,
+      "main": "Poseidon(15)"
+    },
+    "Poseidon(16)": {
+      "compile_rss_mib": 221,
+      "compile_seconds": 2.1,
+      "constraints": 609,
+      "main": "Poseidon(16)"
+    },
+    "Poseidon(2)": {
+      "compile_rss_mib": 145,
+      "compile_seconds": 0.86,
+      "constraints": 240,
+      "main": "Poseidon(2)"
+    },
+    "Poseidon(3)": {
+      "compile_rss_mib": 150,
+      "compile_seconds": 0.84,
+      "constraints": 261,
+      "main": "Poseidon(3)"
+    },
+    "Poseidon(4)": {
+      "compile_rss_mib": 154,
+      "compile_seconds": 1.24,
+      "constraints": 297,
+      "main": "Poseidon(4)"
+    },
+    "Poseidon(5)": {
+      "compile_rss_mib": 155,
+      "compile_seconds": 1.05,
+      "constraints": 321,
+      "main": "Poseidon(5)"
+    },
+    "Poseidon(6)": {
+      "compile_rss_mib": 159,
+      "compile_seconds": 1.16,
+      "constraints": 354,
+      "main": "Poseidon(6)"
+    },
+    "Poseidon(7)": {
+      "compile_rss_mib": 163,
+      "compile_seconds": 1.08,
+      "constraints": 381,
+      "main": "Poseidon(7)"
+    },
+    "Poseidon(8)": {
+      "compile_rss_mib": 167,
+      "compile_seconds": 1.21,
+      "constraints": 402,
+      "main": "Poseidon(8)"
+    },
+    "Poseidon(9)": {
+      "compile_rss_mib": 166,
+      "compile_seconds": 1.13,
+      "constraints": 417,
+      "main": "Poseidon(9)"
+    }
+  }
+}
