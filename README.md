@@ -11,6 +11,7 @@ Garden ZKP is an experimental Cairo vault for a fixed-supply test token. Only [T
 | [Rust model](model/README.md) | Two scales, timed grants, receipt import, opening ownership, carry, corrections, tickets and frozen exits. |
 | [Independent checks](assurance/README.md) | A separate Python calculation of every trace field, rate sweep, queue load and hostile encodings. |
 | [Version 1](protocol/v1/README.md) | The specification being implemented. The code in this repository still follows the earlier local profile. |
+| [Version 1 circuits](circuits/README.md) | The shared circuit library. The settlement and member proofs that use it are being built. |
 | [Cairo contracts](protocol/contracts.md) | One custody writer and a separate checkpoint consumer. The [joint entry test](proof/settlement.cairo) uses a generated verifier. The [frozen grant test](proof/claim_test.cairo) verifies an entry, delayed award and two test-token payments on one vault. Other custody tests intercept verifier calls. |
 | [Signed records](integration/README.md) | Synthetic offers, evidence, scores, private instructions, persistence and two independent readers. |
 | [Offline exit](recovery/README.md) | Padded encrypted bulletins, recovery after loss of the processors, late awards, key rotation and one-time simulated payments. |
