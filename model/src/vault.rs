@@ -3,15 +3,19 @@
 use crate::encoding::*;
 use crate::field::{fr, small, Fr, Result};
 use crate::jubjub::{self, Point, Signature};
+use crate::leaving::{key_leaves, resized, Batch, Collected, Holding, Left, Public};
 use crate::poseidon::pair;
 use crate::rules::*;
+use crate::text;
 use crate::witness;
 use ark_ff::AdditiveGroup;
 use num_bigint::BigUint;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Deref;
 
-/// Reproducible synthetic values. Never use them as secrets.
+/// Reproducible values. They are secret only if the seed is.
 #[derive(Clone, Debug)]
 pub struct Draw {
     seed: Fr,
@@ -20,10 +24,7 @@ pub struct Draw {
 
 impl Draw {
     pub fn new(label: &str) -> Self {
-        Self {
-            seed: crate::field::ascii(label),
-            count: 0,
-        }
+        Self::from(crate::field::ascii(label))
     }
     pub fn field(&mut self) -> Fr {
         self.count += 1;
@@ -31,6 +32,12 @@ impl Draw {
     }
     pub fn scalar(&mut self) -> BigUint {
         jubjub::scalar(self.field())
+    }
+}
+
+impl From<Fr> for Draw {
+    fn from(seed: Fr) -> Self {
+        Self { seed, count: 0 }
     }
 }
 
@@ -158,14 +165,6 @@ impl Note {
     }
 }
 
-/// One appended leaf of the note tree.
-#[derive(Clone, Debug)]
-pub struct Batch {
-    pub exit: bool,
-    pub commitments: Vec<Fr>,
-    pub notes: Vec<Option<Note>>,
-}
-
 /// Where a proof looks up a claimed note.
 #[derive(Clone, Debug)]
 pub struct Found {
@@ -176,11 +175,80 @@ pub struct Found {
     pub outer: Vec<Fr>,
 }
 
+/// What a member asks for. The rest of the order follows from the day.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Request {
+    pub day: u64,
+    pub number: u64,
+    pub action: u64,
+    pub node: usize,
+    pub amount: u64,
+    pub minimum: u64,
+    pub recipient: Fr,
+}
+
 /// An order with the openings its slot commits to.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Placed {
     pub order: Order,
     pub opening: Opening,
+}
+
+impl Placed {
+    /// An order of the member without signatures. `entry` is the catalog entry
+    /// of the node, and `note` the position and contents of a claimed grant.
+    pub fn new(
+        ctx: Fr,
+        m: &Member,
+        ask: &Request,
+        entry: Option<&Entry>,
+        note: Option<(u64, &Note)>,
+        random: Fr,
+    ) -> Self {
+        let zero = Fr::ZERO;
+        let entry = entry.filter(|_| ask.action <= TRANSFER);
+        let grant = note.and_then(|(_, n)| match n {
+            Note::Grant(g) => Some(g.clone()),
+            _ => None,
+        });
+        Self {
+            order: Order {
+                day: fr(ask.day),
+                number: fr(ask.number),
+                action: fr(ask.action),
+                index: fr(m.index as u64),
+                epoch: fr(m.epoch),
+                node: fr(ask.node as u64),
+                round: entry.map_or(zero, |e| fr(e.round)),
+                amount: fr(ask.amount),
+                minimum: fr(ask.minimum),
+                recipient: ask.recipient,
+                note: note.map_or(zero, |(_, n)| n.record(ctx).hash()),
+                terms: entry.map_or(zero, |e| e.record().hash()),
+            },
+            opening: Opening {
+                sender: None,
+                second: None,
+                grant,
+                position: note.map_or(0, |n| n.0),
+                nk: if note.is_some() { m.nk } else { zero },
+                random,
+            },
+        }
+    }
+    fn signature(&self, ctx: Fr, m: &Member) -> Signature {
+        jubjub::sign(&m.spend, self.order.record(ctx).hash())
+    }
+    pub fn sign(&mut self, ctx: Fr, m: &Member) {
+        self.opening.sender = Some(self.signature(ctx, m));
+    }
+    /// The recipient of a transfer or the owner of a seeded node agrees.
+    pub fn cosign(&mut self, ctx: Fr, m: &Member) {
+        self.opening.second = Some(self.signature(ctx, m));
+    }
+    pub fn leaf(&self, ctx: Fr, nodes: usize) -> Fr {
+        slot(self.order.record(ctx).hash(), &self.opening, nodes).hash()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -192,10 +260,12 @@ pub struct Deposit {
 }
 
 /// A decision with the opening of its score root.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Posted {
     pub decision: Decision,
+    #[serde(with = "text")]
     pub basis: Fr,
+    #[serde(with = "text")]
     pub salt: Fr,
 }
 
@@ -219,15 +289,38 @@ pub struct Today {
 }
 
 /// The published bulletin of a close or a late award.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bulletin {
+    #[serde(with = "text")]
     pub attempt: Fr,
+    #[serde(with = "text")]
     pub rest: Fr,
     pub points: Vec<Option<Point>>,
+    #[serde(with = "text")]
     pub records: Vec<Option<Vec<Fr>>>,
+    #[serde(with = "text")]
     pub accounts: Vec<Fr>,
+    #[serde(with = "text")]
     pub notes: Vec<Fr>,
+    #[serde(with = "text")]
     pub root: Fr,
+}
+
+impl Bulletin {
+    /// The root of the contents, whatever `root` says.
+    pub fn hash(&self) -> Fr {
+        let points = |p: &Option<Point>| p.map_or(Fr::ZERO, |p| pair(p.0, p.1));
+        let points: Vec<_> = self.points.iter().map(points).collect();
+        let sealed = |r: &Option<Vec<Fr>>| r.as_ref().map_or(Fr::ZERO, |r| envelope(r).hash());
+        let records: Vec<_> = self.records.iter().map(sealed).collect();
+        let tree = |leaves: &[Fr]| match leaves {
+            [] => Fr::ZERO,
+            leaves => root(leaves, depth(leaves.len())),
+        };
+        let roots = [&points, &records, &self.accounts, &self.notes].map(|x| tree(x));
+        let [points, records, accounts, notes] = roots;
+        bulletin(self.attempt, self.rest, points, records, accounts, notes).hash()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -245,107 +338,70 @@ pub struct Awarded {
     pub statement: Record,
     pub grants: Grants,
     pub bulletin: Bulletin,
+    pub witness: Value,
 }
 
+/// What a day's scheduled lock fixes.
 #[derive(Clone, Debug)]
 struct Lock {
     keys: Vec<Option<KeyLeaf>>,
     notes: usize,
-    queue: usize,
+    /// Key entries with a lower number were waiting.
+    queued: u64,
+    empties: Vec<Fr>,
 }
 
-#[derive(Clone, Debug)]
-pub struct Vault {
-    pub chain: Fr,
-    pub address: Fr,
-    pub asset: Fr,
-    pub rules: Fr,
-    pub ctx: Fr,
-    pub book: Book,
-    pub sequence: u64,
-    pub seals: Vec<Option<Seal>>,
-    pub rest_salt: Fr,
-    pub keys: Vec<Option<KeyLeaf>>,
-    pub batches: Vec<Batch>,
-    pub snapshots: Vec<Snapshot>,
-    pub markers: BTreeSet<Fr>,
-    /// Positions waiting for a new record key.
-    queue: Vec<usize>,
-    lock: Option<Lock>,
-    /// What the last close committed to, kept after a freeze.
-    last: Option<Checkpoint>,
-    clock: Clock,
-    draw: Draw,
-}
-
-/// Seconds.
-#[derive(Clone, Copy, Debug)]
-struct Clock {
-    day: u64,
-    admission_end: u64,
-}
-
-/// The state behind one ledger root.
+/// The state behind the last ledger root.
 #[derive(Clone, Debug)]
 pub struct Checkpoint {
     pub accounts: Accounts,
-    pub rest: Fr,
-    pub ledger: Fr,
+    pub carry: u64,
+    pub residue: u64,
+    pub salt: Fr,
 }
 
-/// An exit or a forced exit request.
+/// Everything the operators hold together.
 #[derive(Clone, Debug)]
-pub struct Left {
-    pub public: Exit,
-    pub signature: Signature,
-    pub statement: Record,
-    /// What stays, by right.
-    pub remainder: Vec<Option<Note>>,
+pub struct Vault {
+    pub public: Public,
+    pub book: Book,
+    pub seals: Vec<Option<Seal>>,
+    pub rest_salt: Fr,
+    pub snapshots: Vec<Snapshot>,
+    pub markers: BTreeSet<Fr>,
+    /// The source of every random value of the next close or award.
+    pub draw: Draw,
+    /// Number and position of each key entry that waits for a close.
+    queue: Vec<(u64, usize)>,
+    queued: u64,
+    locks: BTreeMap<u64, Lock>,
+    /// Kept after a freeze.
+    last: Option<Checkpoint>,
 }
 
-fn resized<T: Clone + Default>(xs: &[T], n: usize) -> Vec<T> {
-    let mut xs = xs.to_vec();
-    xs.resize(n, T::default());
-    xs
+impl Deref for Vault {
+    type Target = Public;
+    fn deref(&self) -> &Public {
+        &self.public
+    }
 }
 
 impl Vault {
-    pub fn new(shape: Shape, clock: &str, first_day: u64) -> Self {
-        let mut draw = Draw::new("vault");
-        // Public addresses are below 2²⁵¹.
-        let mut address = || fr(small_part(draw.field()));
-        let (chain, address, asset) = (crate::field::ascii("SN_SEPOLIA"), address(), address());
-        let rules = rules(clock).hash();
-        let seconds = |name: &str| profile()["clocks"][clock][name].as_u64().expect("clock");
+    pub fn new(public: Public, first_day: u64, draw: Draw) -> Self {
+        let (shape, custody) = (public.shape, [public.address, public.asset]);
         Self {
-            chain,
-            address,
-            asset,
-            rules,
-            ctx: context(chain, address, asset, rules).hash(),
-            book: Book::new(shape, [address, asset], first_day),
-            sequence: 0,
+            public,
+            book: Book::new(shape, custody, first_day),
             seals: vec![None; shape.members],
             rest_salt: Fr::ZERO,
-            keys: vec![None; shape.members],
-            batches: vec![],
             snapshots: vec![],
             markers: BTreeSet::new(),
-            queue: vec![],
-            lock: None,
-            last: None,
-            clock: Clock {
-                day: seconds("day"),
-                admission_end: seconds("admission_end"),
-            },
             draw,
+            queue: vec![],
+            queued: 0,
+            locks: BTreeMap::new(),
+            last: None,
         }
-    }
-    pub fn shape(&self) -> Shape {
-        self.book.shape
-    }
-    pub fn batch_depth(&self) -> usize {
-        depth(self.shape().places())
     }
     pub fn accounts(&self) -> Accounts {
         Accounts {
@@ -353,84 +409,77 @@ impl Vault {
             seals: self.seals.clone(),
         }
     }
-    pub fn rest(&self) -> Fr {
-        rest(self.book.carry, self.book.residue, self.rest_salt).hash()
-    }
     pub fn checkpoint(&self) -> Checkpoint {
-        self.last.clone().unwrap_or_else(|| {
-            let (accounts, rest) = (self.accounts(), self.rest());
-            Checkpoint {
-                ledger: ledger(accounts.root(), rest).hash(),
-                accounts,
-                rest,
-            }
+        self.last.clone().unwrap_or_else(|| Checkpoint {
+            accounts: self.accounts(),
+            carry: self.book.carry,
+            residue: self.book.residue,
+            salt: self.rest_salt,
         })
     }
-    pub fn ledger(&self) -> Fr {
-        self.checkpoint().ledger
-    }
-    pub fn key_root(&self) -> Fr {
-        key_root(&self.keys)
-    }
-    pub fn note_root(&self) -> Fr {
-        self.root_of(self.batches.len())
-    }
-    fn note_leaves(&self, count: usize) -> Vec<Fr> {
-        let leaf = |b: &Batch| {
-            let inner = root(&b.commitments, self.batch_depth());
-            if b.exit {
-                exit_batch(inner).hash()
-            } else {
-                batch(inner).hash()
-            }
-        };
-        self.batches[..count].iter().map(leaf).collect()
-    }
-    fn root_of(&self, count: usize) -> Fr {
-        root(&self.note_leaves(count), self.shape().note_depth)
+    pub fn holding(&self, member: usize) -> Option<Holding> {
+        Some(Holding {
+            account: self.book.accounts.get(member)?.clone()?,
+            seal: self.seals[member]?,
+        })
     }
     pub fn note(&self, position: u64) -> Option<&Note> {
-        let batch = self
-            .batches
-            .get((position >> self.batch_depth()) as usize)?;
-        let place = position & ((1 << self.batch_depth()) - 1);
-        batch.notes.get(place as usize)?.as_ref()
-    }
-    pub fn position(&self, batch: usize, place: usize) -> u64 {
-        ((batch as u64) << self.batch_depth()) + place as u64
+        let (batch, place) = self.split(position);
+        self.batches.get(batch)?.notes.get(place)?.as_ref()
     }
 
     /// Enrols a member or changes their keys. Returns the public statement.
-    pub fn keys_changed(&mut self, member: &Member) -> Result<Record> {
-        let slot = self.keys.get_mut(member.index).ok_or("position")?;
-        let (new, old) = (member.leaf(), slot.replace(member.leaf()));
+    pub fn keys_changed(&mut self, new: KeyLeaf) -> Result<Record> {
+        let index = new.index as usize;
+        let old = *self.keys.get(index).ok_or("position")?;
         let expected = old.map_or((new.b, 1), |o| (o.b, o.epoch + 1));
-        if (new.b, new.epoch) != expected || self.queue.contains(&member.index) {
-            *slot = old;
+        let live = self.book.frozen.is_none();
+        let waits = live && self.queue.iter().any(|(_, m)| *m == index);
+        if (new.b, new.epoch) != expected || waits {
             return Err("keys");
         }
-        if self.book.frozen.is_none() {
-            self.queue.push(member.index);
+        self.public.keys[index] = Some(new);
+        if live {
+            self.queue.push((self.queued, index));
+            self.queued += 1;
         }
         let hash = |l: KeyLeaf| l.record().hash();
         let old = old.map_or(Fr::ZERO, hash);
         Ok(keys(self.ctx, new.index, old, hash(new), new.b, new.epoch))
     }
 
-    /// Fixes the key root, the note root and the key queue of the next close.
-    pub fn lock(&mut self) {
-        self.lock = Some(Lock {
+    /// Fixes the key root, the note root, the key queue and the values of empty
+    /// slots for the close of `day`.
+    pub fn lock(&mut self, day: u64) {
+        let lock = Lock {
             keys: self.keys.clone(),
             notes: self.batches.len(),
-            queue: self.queue.len(),
-        });
+            queued: self.queued,
+            empties: (0..self.shape.slots).map(|_| self.draw.field()).collect(),
+        };
+        self.locks.insert(day, lock);
     }
 
+    /// The slot leaves of a locked day.
+    pub fn inbox(&self, day: u64, slots: &[Option<Placed>]) -> Result<Vec<Fr>> {
+        let lock = self.locks.get(&day).ok_or("the day is not locked")?;
+        Ok(self.slot_leaves(lock, &resized(slots, self.shape.slots)))
+    }
+    fn slot_leaves(&self, lock: &Lock, slots: &[Option<Placed>]) -> Vec<Fr> {
+        let leaf = |(s, random): (&Option<Placed>, &Fr)| match s {
+            Some(p) => p.leaf(self.ctx, self.shape.nodes),
+            None => empty_slot(*random).hash(),
+        };
+        slots.iter().zip(&lock.empties).map(leaf).collect()
+    }
+
+    /// What was at a position when `count` batches had been appended.
     fn find(&self, position: u64, count: usize) -> Found {
-        let depths = (self.batch_depth(), self.shape().note_depth);
+        let depths = (self.batch_depth(), self.shape.note_depth);
         let leaf = (position >> depths.0) as usize & ((1 << depths.1) - 1);
         let place = position as usize & ((1 << depths.0) - 1);
-        let outer = path(&self.note_leaves(count), depths.1, leaf);
+        let leaves: Vec<_> = self.batches[..count].iter().map(|b| b.leaf).collect();
+        let outer = path(&leaves, depths.1, leaf);
         match self.batches[..count].get(leaf) {
             Some(b) => Found {
                 exit: b.exit,
@@ -457,8 +506,9 @@ impl Vault {
         let signed = |k: Option<KeyLeaf>, s: Option<Signature>| matches!((k, s), (Some(k), Some(s)) if jubjub::verify(k.spend, message, s));
         let sender = key(o.index);
         let claims = o.action == fr(CLAIM);
-        let limit = self.batch_depth() + self.shape().note_depth;
-        let found = claims.then(|| self.find(opening.position, lock.notes));
+        let limit = self.batch_depth() + self.shape.note_depth;
+        let find = || self.find(opening.position, lock.notes);
+        let found = claims.then(find);
         let claim = opening.grant.as_ref().zip(found.as_ref()).map(|(g, f)| {
             let commitment = g.record(self.ctx).hash();
             let marker = mark(opening.nk, commitment).hash();
@@ -492,16 +542,16 @@ impl Vault {
     }
 
     fn seal(&mut self, today: &Today) -> Result<Sealed> {
-        let (shape, ctx) = (self.shape(), self.ctx);
+        let (shape, ctx) = (self.shape, self.ctx);
         let opening = self.accounts();
         let before = (self.book.clone(), self.rest_salt);
-        if self.lock.is_none() {
-            self.lock();
+        if !self.locks.contains_key(&self.book.day()) {
+            self.lock(self.book.day());
         }
-        let lock = self.lock.take().expect("locked");
+        let lock = self.locks.remove(&self.book.day()).expect("locked");
         let (previous_ledger, previous_total) = (self.ledger(), self.book.total);
         let (day, sequence) = (self.book.day(), self.sequence + 1);
-        self.sequence = sequence;
+        self.public.sequence = sequence;
 
         let slots = if today.missed {
             vec![]
@@ -513,22 +563,14 @@ impl Vault {
             .iter()
             .map(|s| s.as_ref().map(|s| self.open(s, &lock)))
             .collect();
-        let empties: Vec<_> = (0..shape.slots).map(|_| self.draw.field()).collect();
-        let leaves: Vec<_> = slots
-            .iter()
-            .zip(&empties)
-            .map(|(s, random)| match s {
-                Some(p) => slot(p.order.record(ctx).hash(), &p.opening, shape.nodes).hash(),
-                None => empty_slot(*random).hash(),
-            })
-            .collect();
+        let leaves = self.slot_leaves(&lock, &slots);
 
-        let refresh: Vec<_> = self.queue[..lock.queue]
-            .iter()
-            .copied()
-            .take(shape.refresh)
-            .collect();
-        self.queue.drain(..refresh.len());
+        // Enrolments first, then changes, each in order of arrival.
+        let waiting = self.queue.iter().filter(|(n, _)| *n < lock.queued);
+        let mut refresh: Vec<_> = waiting.map(|(_, m)| *m).collect();
+        refresh.sort_by_key(|m| self.seals[*m].is_some());
+        refresh.truncate(shape.refresh);
+        self.queue.retain(|(_, m)| !refresh.contains(m));
         // The key queue holds public keys, so the lock's copy is current.
         let refreshed: Vec<_> = refresh
             .iter()
@@ -647,12 +689,11 @@ impl Vault {
         }
         let commitments = commitments(ctx, &notes, &unused);
         let batch_root = root(&commitments, self.batch_depth());
-        let note_root = self.root_of(lock.notes);
-        self.batches.push(Batch {
-            exit: false,
-            commitments: commitments.clone(),
-            notes,
-        });
+        let past_leaves: Vec<_> = self.batches[..lock.notes].iter().map(|b| b.leaf).collect();
+        let note_root = root(&past_leaves, shape.note_depth);
+        let batch_depth = self.batch_depth();
+        let added = Batch::new(false, commitments.clone(), notes, batch_depth);
+        self.public.batches.push(added);
 
         for (i, seal) in self.seals.iter_mut().enumerate() {
             if let Some(s) = seal {
@@ -660,6 +701,8 @@ impl Vault {
             }
         }
         self.rest_salt = self.draw.field();
+        self.public.accounts = self.accounts().leaves();
+        self.public.rest = rest(self.book.carry, self.book.residue, self.rest_salt).hash();
 
         let kind = 1 + u64::from(today.missed);
         let records: Vec<_> = (0..shape.members)
@@ -702,7 +745,7 @@ impl Vault {
             next_total: self.book.total,
             previous_ledger,
             catalog,
-            keys: live(key_root(&lock.keys)),
+            keys: live(root(&key_leaves(&lock.keys), depth(shape.members))),
             inbox: live(root(&leaves, depth(shape.slots))),
             notes: live(note_root),
             next_ledger: self.ledger(),
@@ -763,7 +806,7 @@ impl Vault {
             keys: &lock.keys,
             today,
             slots: &slots,
-            empties: &empties,
+            empties: &lock.empties,
             found: &opened
                 .iter()
                 .map(|s| s.as_ref().and_then(|s| s.1.clone()))
@@ -790,7 +833,7 @@ impl Vault {
     /// Fills one place per position.
     fn place(&self, notes: &mut [Option<Note>], grants: &Grants, round: usize, attempt: Fr) {
         for (m, grant) in grants.iter().enumerate() {
-            let place = m * (1 + self.shape().decisions) + round;
+            let place = m * (1 + self.shape.decisions) + round;
             notes[place] = grant.as_ref().map(|g| {
                 let seal = self.seals[m].expect("active members stay active");
                 Note::Grant(Grant {
@@ -809,37 +852,17 @@ impl Vault {
         records: Vec<Option<Vec<Fr>>>,
         notes: Vec<Fr>,
     ) -> Bulletin {
-        let last = self.checkpoint();
-        let accounts = last.accounts.leaves();
-        let k_leaves: Vec<_> = points
-            .iter()
-            .map(|p| p.map_or(Fr::ZERO, |p| pair(p.0, p.1)))
-            .collect();
-        let hash = |r: &Option<Vec<Fr>>| r.as_ref().map_or(Fr::ZERO, |r| envelope(r).hash());
-        let record_leaves: Vec<_> = records.iter().map(hash).collect();
-        let k_root = if points.is_empty() {
-            Fr::ZERO
-        } else {
-            root(&k_leaves, depth(points.len()))
-        };
-        let members = depth(self.shape().members);
-        let hashed = bulletin(
+        let mut out = Bulletin {
             attempt,
-            last.rest,
-            k_root,
-            root(&record_leaves, members),
-            root(&accounts, members),
-            root(&notes, self.batch_depth()),
-        );
-        Bulletin {
-            attempt,
-            rest: last.rest,
+            rest: self.rest,
             points,
             records,
-            accounts,
+            accounts: self.accounts.clone(),
             notes,
-            root: hashed.hash(),
-        }
+            root: Fr::ZERO,
+        };
+        out.root = out.hash();
+        out
     }
 
     /// The words of one member's record.
@@ -850,7 +873,7 @@ impl Vault {
         slots: &[Option<Placed>],
         result: &Closed,
     ) -> Vec<Fr> {
-        let shape = self.shape();
+        let shape = self.shape;
         let account = self.book.accounts[member].as_ref().expect("active");
         let amounts = |g: Option<&Grants>| match g.and_then(|g| g[member].as_ref()) {
             Some(g) => g.amounts.clone(),
@@ -890,13 +913,14 @@ impl Vault {
         self.book.freeze(catalog, funding)?;
         self.last = Some(self.checkpoint());
         self.queue.clear();
+        self.locks.clear();
         Ok(())
     }
 
     /// Funds a correction at `time`, in seconds, while admission is open.
     pub fn fund_correction(&mut self, posted: &Posted, time: u64) -> Result<()> {
-        let start = self.book.day() * self.clock.day;
-        if !(start..start + self.clock.admission_end).contains(&time) {
+        let start = self.book.day() * self.settings.get("clock.day");
+        if !(start..start + self.settings.get("clock.admission_end")).contains(&time) {
             return Err("admission is closed");
         }
         let d = &posted.decision;
@@ -905,17 +929,25 @@ impl Vault {
     }
 
     pub fn late(&mut self, posted: &Posted) -> Result<Awarded> {
-        let (shape, ctx) = (self.shape(), self.ctx);
+        let (shape, ctx) = (self.shape, self.ctx);
         let d = &posted.decision;
         let unclosed = d.day == self.book.day();
         let mut book = self.book.clone();
         let grants = book.late(d)?;
         let frozen = self.book.frozen.as_ref().ok_or("not frozen")?;
-        let (snapshot, catalog, funding) = if unclosed {
-            (Fr::ZERO, &frozen.day.catalog, frozen.funding)
+        let last = self.checkpoint();
+        let (past, funding) = if unclosed {
+            let past = Snapshot {
+                opening: last.accounts.clone(),
+                catalog: frozen.day.catalog.clone(),
+                pot: 0,
+                salt: Fr::ZERO,
+                root: Fr::ZERO,
+            };
+            (past, frozen.funding)
         } else {
-            let s = &self.snapshots[(d.day - self.book.first_day) as usize];
-            (s.root, &s.catalog, 0)
+            let at = (d.day - self.book.first_day) as usize;
+            (self.snapshots[at].clone(), 0)
         };
         let (attempt, kind) = (self.draw.field(), 7 + u64::from(d.correction.is_some()));
         let mut notes = vec![None; shape.places()];
@@ -943,85 +975,53 @@ impl Vault {
             number: d.number,
             day: d.day,
             scores: posted.root(ctx),
-            snapshot,
+            snapshot: past.root,
             ledger: self.ledger(),
-            catalog: catalog_root(catalog),
+            catalog: catalog_root(&past.catalog),
             funding,
             correction: d.correction.unwrap_or(0),
             batch: root(&commitments, self.batch_depth()),
             bulletin: bulletin.root,
         };
-        self.batches.push(Batch {
-            exit: false,
-            commitments,
-            notes,
-        });
+        let statement = public.statement(ctx);
+        let witness = witness::award(
+            &public, &statement, ctx, &past, &last, posted, attempt, &unused,
+        );
+        let batch_depth = self.batch_depth();
+        let added = Batch::new(false, commitments, notes, batch_depth);
+        self.public.batches.push(added);
         self.book = book;
         Ok(Awarded {
-            statement: public.statement(ctx),
+            statement,
+            witness,
             public,
             grants,
             bulletin,
         })
     }
 
-    fn signed(&self, member: &Member, public: Exit, remainder: Vec<Option<Note>>) -> Left {
-        let message = public.message(self.ctx).hash();
-        Left {
-            signature: jubjub::sign(&member.spend, message),
-            statement: public.statement(self.ctx),
-            public,
-            remainder,
+    /// Marks rights as used, once each.
+    fn spend(&mut self, markers: &[Fr]) -> Result<()> {
+        let used: Vec<_> = markers.iter().filter(|m| **m != Fr::ZERO).collect();
+        let new: BTreeSet<_> = used.iter().copied().copied().collect();
+        if new.len() != used.len() || !new.is_disjoint(&self.markers) {
+            return Err("spent");
         }
-    }
-
-    fn exit(&self, source: u64, clock: u64, markers: &[Fr], amount: u64, to: Fr) -> Exit {
-        Exit {
-            source,
-            ledger: Fr::ZERO,
-            sequence: 0,
-            notes: Fr::ZERO,
-            keys: self.key_root(),
-            clock,
-            markers: resized(markers, self.shape().exit_notes),
-            amount,
-            destination: to,
-            remainder: Fr::ZERO,
-            index: 0,
-        }
-    }
-
-    /// Records what an exit leaves and returns the remainder root.
-    fn leave(&mut self, notes: &[Option<Note>]) -> Fr {
-        let hash = |n: &Option<Note>| n.as_ref().map_or(Fr::ZERO, |n| n.record(self.ctx).hash());
-        let commitments: Vec<_> = notes.iter().map(hash).collect();
-        if commitments.iter().all(|c| *c == Fr::ZERO) {
-            return Fr::ZERO;
-        }
-        let out = root(&commitments, self.batch_depth());
-        self.batches.push(Batch {
-            exit: true,
-            commitments,
-            notes: notes.to_vec(),
-        });
-        out
+        self.markers.extend(new);
+        Ok(())
     }
 
     /// Source 1: the whole account, after a freeze.
     pub fn exit_account(&mut self, m: &Member, amount: u64, clock: u64, to: Fr) -> Result<Left> {
-        let left = self.book.exit_account(m.index, amount)?;
-        let marker = mark_account(m.nk, self.sequence).hash();
-        self.markers.insert(marker);
-        let note = (left > 0).then(|| Note::Balance {
-            b: m.b(),
-            amount: left,
-            salt: remainder_salt(m.nk, marker).hash(),
-        });
-        let mut public = self.exit(1, clock, &[marker], amount, to);
-        public.ledger = self.ledger();
-        public.sequence = self.sequence;
-        public.remainder = self.leave(std::slice::from_ref(&note));
-        Ok(self.signed(m, public, vec![note]))
+        let mut next = self.clone();
+        next.book.exit_account(m.index, amount)?;
+        let holding = self.holding(m.index).ok_or("member is not active")?;
+        let left = self.public.exit_account(m, &holding, amount, clock, to)?;
+        next.spend(&left.public.markers)?;
+        let batch = self.remainder(&left.public.commitments, &left.remainder);
+        next.public.batches.extend(batch);
+        *self = next;
+        Ok(left)
     }
 
     /// Source 2: up to `exit_notes` grant or balance notes.
@@ -1033,76 +1033,37 @@ impl Vault {
         clock: u64,
         to: Fr,
     ) -> Result<Left> {
-        let mut rights = vec![];
-        let mut markers = vec![];
-        for position in positions {
-            let note = self.note(*position).ok_or("note")?;
-            let marker = mark(m.nk, note.record(self.ctx).hash()).hash();
-            rights.push(match note {
-                _ if note.b() != m.b() => return Err("note"),
-                Note::Grant(g) => Right::Grant(g.clone()),
-                Note::Balance { amount, .. } => Right::Balance(*amount),
-                Note::Ticket { .. } => return Err("a ticket is collected"),
-            });
-            if self.markers.contains(&marker) || markers.contains(&marker) {
-                return Err("spent");
-            }
-            markers.push(marker);
-        }
-        let left = self
-            .book
-            .exit_notes(&rights, amount, clock / self.clock.day)?;
-        self.markers.extend(&markers);
-        let notes: Vec<_> = left
-            .into_iter()
-            .zip(&markers)
-            .map(|(right, marker)| {
-                let salt = remainder_salt(m.nk, *marker).hash();
-                match right {
-                    Right::Grant(g) if g.granted() > g.paid.into() => {
-                        Some(Note::Grant(Grant { salt, ..g }))
-                    }
-                    Right::Balance(amount) if amount > 0 => Some(Note::Balance {
-                        b: m.b(),
-                        amount,
-                        salt,
-                    }),
-                    _ => None,
-                }
-            })
-            .collect();
-        let mut public = self.exit(2, clock, &markers, amount, to);
-        public.notes = self.note_root();
-        public.remainder = self.leave(&notes);
-        Ok(self.signed(m, public, notes))
+        let own = |p: &u64| {
+            let note = self.note(*p).filter(|n| n.b() == m.b());
+            note.map(|n| (*p, n.clone())).ok_or("note")
+        };
+        let rights: Vec<_> = positions.iter().map(own).collect::<Result<_>>()?;
+        let left = self.public.exit_notes(m, &rights, amount, clock, to)?;
+        let mut next = self.clone();
+        let held: Vec<_> = rights.iter().map(|r| r.1.right()).collect::<Result<_>>()?;
+        let ended = clock / self.settings.get("clock.day");
+        next.book.exit_notes(&held, amount, ended)?;
+        next.spend(&left.public.markers)?;
+        let batch = self.remainder(&left.public.commitments, &left.remainder);
+        next.public.batches.extend(batch);
+        *self = next;
+        Ok(left)
     }
 
-    /// Source 3: a request for the forced exit queue.
-    pub fn exit_request(&self, m: &Member, clock: u64, to: Fr) -> Left {
-        let mut public = self.exit(3, clock, &[], 0, to);
-        public.index = m.index as u64 + 1;
-        self.signed(m, public, vec![])
+    /// An exit as the operators see it, with the commitments it left.
+    pub fn exit_unseen(&mut self, amount: u64, commitments: &[Fr]) -> Result<()> {
+        self.book.exit_unseen(amount)?;
+        let batch = self.remainder(commitments, &[]);
+        self.public.batches.extend(batch);
+        Ok(())
     }
 
-    /// Pays a ticket. Returns the statement and the amount.
-    pub fn collect(&mut self, m: &Member, position: u64) -> Result<(Record, u64)> {
-        let note = self.note(position).ok_or("note")?.clone();
-        let marker = mark(m.nk, note.record(self.ctx).hash()).hash();
-        match note {
-            Note::Ticket {
-                b,
-                amount,
-                destination,
-                ..
-            } if b == m.b() => {
-                if !self.markers.insert(marker) {
-                    return Err("spent");
-                }
-                let root = self.note_root();
-                Ok((collect(self.ctx, root, marker, amount, destination), amount))
-            }
-            _ => Err("ticket"),
-        }
+    /// Pays a ticket.
+    pub fn collect(&mut self, m: &Member, position: u64) -> Result<Collected> {
+        let note = self.note(position).filter(|n| n.b() == m.b());
+        let paid = self.public.collect(m, position, note.ok_or("note")?)?;
+        self.spend(&[paid.marker])?;
+        Ok(paid)
     }
 }
 
@@ -1110,21 +1071,6 @@ impl Vault {
 fn pad(mut words: Vec<Fr>) -> Vec<Fr> {
     words.resize(words.len().next_multiple_of(3), Fr::ZERO);
     words
-}
-
-/// An address-sized value.
-pub fn small_part(x: Fr) -> BigUint {
-    crate::field::big(x) >> 8
-}
-
-fn key_root(keys: &[Option<KeyLeaf>]) -> Fr {
-    root(&key_leaves(keys), depth(keys.len()))
-}
-
-pub fn key_leaves(keys: &[Option<KeyLeaf>]) -> Vec<Fr> {
-    keys.iter()
-        .map(|k| k.map_or(Fr::ZERO, |k| k.record().hash()))
-        .collect()
 }
 
 fn commitments(ctx: Fr, notes: &[Option<Note>], unused: &[Fr]) -> Vec<Fr> {

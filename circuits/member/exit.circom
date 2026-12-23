@@ -317,7 +317,7 @@ template Exit(M, N, E, B, T, LATER) {
     for (var j=0; j<3; j++) signed.signature[j] <== signature[j];
     signed.ok === 1;
 
-    component words = H(STATEMENT_TAG(), 12 + E);
+    component words = H(STATEMENT_TAG(), 12 + 2*E);
     words.x[0] <== context;
     words.x[1] <== 4;
     words.x[2] <== source;
@@ -330,6 +330,7 @@ template Exit(M, N, E, B, T, LATER) {
     words.x[8+E] <== amount;
     words.x[9+E] <== destination;
     words.x[10+E] <== remainderRoot;
-    words.x[11+E] <== shown;
+    for (var e=0; e<E; e++) words.x[11+E+e] <== leaf[e];
+    words.x[11+2*E] <== shown;
     words.out === statement;
 }

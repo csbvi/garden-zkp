@@ -1,10 +1,12 @@
 """Prove one circuit on one computer and verify it in Cairo.
 
     python3 circuits/prove.py compile NAME WORK
+    python3 circuits/prove.py setup NAME WORK
     python3 circuits/prove.py prove NAME WORK [--prover rapidsnark] [--cairo]
 
-Every key is made here and must never protect anything real. `prove` keeps the
-keys in WORK/keys, so a cache can restore them for the same fingerprint.
+Every key is made here and must never protect anything real. `setup` keeps the
+keys in WORK/keys, so a cache can restore them for the same fingerprint. `prove`
+runs it when they are missing.
 """
 import argparse
 import json
@@ -57,7 +59,8 @@ def snarkjs():
     return [*NODE, Path(shutil.which("snarkjs")).resolve()]
 
 
-def setup(name, work, constraints):
+def setup(name, work):
+    constraints = json.loads((work / "circuit.json").read_text())["constraints"]
     keys = work / "keys"
     if (keys / "vk.json").exists():
         return
@@ -77,7 +80,7 @@ def setup(name, work, constraints):
 
 def prove(name, work, prover, cairo):
     constraints = json.loads((work / "circuit.json").read_text())["constraints"]
-    setup(name, work, constraints)
+    setup(name, work)
     keys = work / "keys"
     run(*NODE, HERE / "test/sample.cjs", name, work / "input.json", cwd=HERE)
     _, _, witness, _ = run(*snarkjs(), "wtns", "calculate", work / f"{name}_main_js/{name}_main.wasm", "input.json",
@@ -89,6 +92,9 @@ def prove(name, work, prover, cairo):
     _, text, seconds, _ = run(*timer, *command, keys / "circuit.zkey", "witness.wtns", "proof.json", "public.json",
                               cwd=work)
     peak = [int(line.split()[1]) // 1024 for line in text.splitlines() if line.startswith("peak ")]
+    # rapidsnark leaves out the curve, which garaga needs.
+    proof = json.loads((work / "proof.json").read_text())
+    (work / "proof.json").write_text(json.dumps({**proof, "curve": "bn128"}))
     verify = [*snarkjs(), "groth16", "verify", keys / "vk.json"]
     run(*verify, "public.json", "proof.json", cwd=work)
     public = json.loads((work / "public.json").read_text())
@@ -129,7 +135,7 @@ def verify_cairo(work, statement):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=["compile", "prove"])
+    parser.add_argument("step", choices=["compile", "setup", "prove"])
     parser.add_argument("name")
     parser.add_argument("work", type=Path)
     parser.add_argument("--prover", choices=["snarkjs", "rapidsnark"], default="snarkjs")
@@ -138,5 +144,7 @@ if __name__ == "__main__":
     folder = given.work.resolve()
     if given.step == "compile":
         compile_circuit(given.name, folder)
+    elif given.step == "setup":
+        setup(given.name, folder)
     else:
         prove(given.name, folder, given.prover, given.cairo)

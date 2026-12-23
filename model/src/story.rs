@@ -3,6 +3,7 @@
 use crate::encoding::*;
 use crate::field::{fr, small, Fr};
 use crate::jubjub::{self, public, Point};
+use crate::leaving::{small_part, Left, Public};
 use crate::rules::*;
 use crate::vault::*;
 use ark_ff::AdditiveGroup;
@@ -12,12 +13,13 @@ use serde_json::{json, Value};
 pub const FIRST_DAY: u64 = 20_000;
 const DAY: u64 = 86_400;
 
-/// One step of a history. A close also carries the circuit's input.
+/// One step of a history.
 #[derive(Clone, Debug)]
 pub struct Step {
     pub name: String,
     pub report: Value,
-    pub witness: Option<Value>,
+    /// Name and input of the circuit that proves it.
+    pub witness: Option<(&'static str, Value)>,
 }
 
 /// A vault with its members, and the catalog role's schedule.
@@ -60,11 +62,15 @@ fn strings<T: ToString>(xs: impl IntoIterator<Item = T>) -> Value {
 }
 
 impl World {
-    pub fn new(shape: Shape, members: usize) -> Self {
-        let mut draw = Draw::new("story");
-        let catalog = Catalog::new(&shape);
+    pub fn new(settings: &Settings, members: usize) -> Self {
+        let (mut draw, mut own) = (Draw::new("story"), Draw::new("vault"));
+        // Public addresses are below 2²⁵¹.
+        let [address, asset] = [(); 2].map(|_| fr(small_part(own.field())));
+        let chain = crate::field::ascii("SN_SEPOLIA");
+        let public = Public::new(settings.clone(), chain, address, asset);
+        let catalog = Catalog::new(&public.shape);
         Self {
-            vault: Vault::new(shape, "daily", FIRST_DAY),
+            vault: Vault::new(public, FIRST_DAY, own),
             members: (0..members).map(|i| Member::new(i, &mut draw)).collect(),
             draw,
             catalog: [catalog.clone(), catalog],
@@ -74,7 +80,7 @@ impl World {
         }
     }
     fn shape(&self) -> Shape {
-        self.vault.shape()
+        self.vault.shape
     }
     /// Seconds at an hour of the oldest open day.
     fn clock(&self, hour: u64) -> u64 {
@@ -83,7 +89,7 @@ impl World {
     fn address(&mut self) -> Fr {
         small_part(self.draw.field()).into()
     }
-    fn step(&mut self, name: &str, mut report: Value, witness: Option<Value>) {
+    fn step(&mut self, name: &str, mut report: Value, witness: Option<(&'static str, Value)>) {
         report["name"] = name.into();
         report["after"] = self.state();
         self.steps.push(Step {
@@ -120,12 +126,13 @@ impl World {
         })
     }
 
-    fn join(&mut self, name: &str, index: usize) {
+    fn join(&mut self, name: &str, index: usize, old: Option<&Member>) {
         let member = &self.members[index];
-        let statement = self.vault.keys_changed(member).expect("keys");
+        let witness = self.vault.keys_witness(index, member, old);
+        let statement = self.vault.keys_changed(member.leaf()).expect("keys");
         let key = member.leaf().record();
         let report = json!({"statement": statement.json(), "key record": key.json()});
-        self.step(name, report, None);
+        self.step(name, report, Some(("keys", witness)));
     }
 
     pub fn deposit(&mut self, member: usize, amount: u64) -> Deposit {
@@ -165,46 +172,29 @@ impl World {
     /// Changes an order before its members sign it.
     pub fn place_with(&mut self, ask: Ask, change: impl Fn(&mut Order)) -> Placed {
         self.number += 1;
-        let member = &self.members[ask.who];
-        let entry = (ask.action <= TRANSFER).then(|| self.catalog[1].entries[ask.node]);
-        let note = ask.note.and_then(|p| self.vault.note(p));
-        let zero = Fr::ZERO;
-        let mut order = Order {
-            day: fr(self.vault.book.day()),
-            number: fr(self.number),
-            action: fr(ask.action),
-            index: fr(ask.who as u64),
-            epoch: fr(member.epoch),
-            node: fr(ask.node as u64),
-            round: entry.map_or(zero, |e| fr(e.round)),
-            amount: fr(ask.amount),
-            minimum: fr(ask.minimum),
+        let (ctx, member) = (self.vault.ctx, &self.members[ask.who]);
+        let request = Request {
+            day: self.vault.book.day(),
+            number: self.number,
+            action: ask.action,
+            node: ask.node,
+            amount: ask.amount,
+            minimum: ask.minimum,
             recipient: ask.recipient,
-            note: note.map_or(zero, |n| n.record(self.vault.ctx).hash()),
-            terms: entry.map_or(zero, |e| e.record().hash()),
         };
-        change(&mut order);
-        let message = order.record(self.vault.ctx).hash();
-        let second = matches!(ask.action, SEED | TRANSFER)
-            .then(|| small(order.recipient))
-            .flatten()
-            .filter(|i| *i != ask.who as u64)
+        let entry = self.catalog[1].entries.get(ask.node);
+        let note = ask.note.and_then(|p| Some((p, self.vault.note(p)?)));
+        let random = self.draw.field();
+        let mut placed = Placed::new(ctx, member, &request, entry, note, random);
+        change(&mut placed.order);
+        placed.sign(ctx, member);
+        let second = small(placed.order.recipient)
+            .filter(|i| matches!(ask.action, SEED | TRANSFER) && *i != ask.who as u64)
             .and_then(|i| self.members.get(i as usize));
-        let sign = |m: &Member| jubjub::sign(&m.spend, message);
-        Placed {
-            opening: Opening {
-                sender: Some(sign(member)),
-                second: second.map(sign),
-                grant: note.and_then(|n| match n {
-                    Note::Grant(g) => Some(g.clone()),
-                    _ => None,
-                }),
-                position: ask.note.unwrap_or(0),
-                nk: if ask.note.is_some() { member.nk } else { zero },
-                random: self.draw.field(),
-            },
-            order,
+        if let Some(second) = second {
+            placed.cosign(ctx, second);
         }
+        placed
     }
     pub fn place(&mut self, ask: Ask) -> Option<Placed> {
         Some(self.place_with(ask, |_| {}))
@@ -230,7 +220,7 @@ impl World {
             "statement": sealed.statement.json(), "lists": lists, "outcomes": outcomes,
             "forced exits": strings(&sealed.result.forced), "bulletin": bulletin(&sealed.bulletin),
         });
-        self.step(name, report, Some(sealed.witness.clone()));
+        self.step(name, report, Some(("close", sealed.witness.clone())));
         sealed
     }
 
@@ -254,21 +244,21 @@ impl World {
             "message": left.public.message(self.vault.ctx).json(),
             "signature": strings([s.r.0, s.r.1, s.s]),
         });
-        self.step(name, report, None);
+        self.step(name, report, Some(("exit", left.witness.clone())));
     }
 
     fn late(&mut self, name: &str, posted: &Posted) {
         let out = self.vault.late(posted).expect(name);
         let report =
             json!({"statement": out.statement.json(), "bulletin": bulletin(&out.bulletin)});
-        self.step(name, report, None);
+        self.step(name, report, Some(("award", out.witness)));
     }
 
     fn collect(&mut self, name: &str, member: usize, position: u64) {
         let m = self.members[member].clone();
-        let (statement, amount) = self.vault.collect(&m, position).expect(name);
-        let report = json!({"statement": statement.json(), "amount": amount.to_string()});
-        self.step(name, report, None);
+        let paid = self.vault.collect(&m, position).expect(name);
+        let report = json!({"statement": paid.statement.json(), "amount": paid.amount.to_string()});
+        self.step(name, report, Some(("collect", paid.witness)));
     }
 
     fn newest(&self, place: usize) -> u64 {
@@ -289,13 +279,14 @@ fn bulletin(b: &Bulletin) -> Value {
 }
 
 /// Members: 0 owns node 0, 1 seeds it, 2 only contributes, 3 enters.
-pub fn story(shape: Shape) -> World {
-    let mut w = World::new(shape, 4);
+pub fn story(settings: &Settings) -> World {
+    let mut w = World::new(settings, 4);
+    let shape = w.shape();
     w.step("empty vault", json!({}), None);
 
     // Day 0: members join. One deposit opens to nobody and is returned.
     for i in 0..4 {
-        w.join(&format!("enrol member {i}"), i);
+        w.join(&format!("enrol member {i}"), i, None);
     }
     let mut deposits: Vec<_> = (0..3).map(|i| w.deposit(i, 500_000_000)).collect();
     deposits.push(Deposit {
@@ -383,8 +374,9 @@ pub fn story(shape: Shape) -> World {
     w.collect("ticket collected", 3, ticket);
 
     // Day 7: missed. The key change in the queue is still processed.
-    w.members[3] = w.members[3].rotated(&mut w.draw);
-    w.join("key change", 3);
+    let old = w.members[3].clone();
+    w.members[3] = old.rotated(&mut w.draw);
+    w.join("key change", 3, Some(&old));
     let today = Today {
         deposits: vec![w.deposit(0, 1_000_000)],
         missed: true,
@@ -400,7 +392,7 @@ pub fn story(shape: Shape) -> World {
     let correction = w.correct(10, FIRST_DAY + 1, 777_777, &[(0, 1), (2, 1)]);
     let to = w.address();
     let request = w.vault.exit_request(&m, clock, to);
-    w.left("forced exit request", &request);
+    w.left("forced exit request", &request.expect("request"));
     let claim = w.place(Ask {
         note: Some(reward),
         ..ask(2, CLAIM, 40_000)
@@ -501,10 +493,11 @@ impl Case {
 
 /// Closes on the same state, each with four orders. Later orders in a close may
 /// depend on earlier ones.
-pub fn rejections(shape: Shape) -> Vec<Step> {
+pub fn rejections(settings: &Settings) -> Vec<Step> {
     // Member 4 joins too late to be active. Member 5 never joins.
-    let mut w = World::new(shape, 6);
-    (0..4).for_each(|i| w.join("enrol", i));
+    let mut w = World::new(settings, 6);
+    let shape = w.shape();
+    (0..4).for_each(|i| w.join("enrol", i, None));
     let today = Today {
         deposits: (0..4).map(|i| w.deposit(i, 500_000_000)).collect(),
         funding: 40_000_000,
@@ -534,7 +527,7 @@ pub fn rejections(shape: Shape) -> Vec<Step> {
     let left = w.vault.exit_notes(&m, &[first], 1_000, clock, to);
     w.left("collection", &left.expect("collection"));
     let remainder = w.newest(0);
-    w.join("enrol", 4);
+    w.join("enrol", 4, None);
 
     let (one, max) = (fr(1u64), -fr(1u64));
     let (huge, asset) = (fr(u64::MAX) + one, w.vault.asset);

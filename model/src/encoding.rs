@@ -2,8 +2,10 @@
 use crate::field::{ascii, big, fr, Fr, Result};
 use crate::jubjub::{Point, Signature};
 use crate::poseidon::{chain, pair, permute, wide};
+use crate::text;
 use ark_ff::{AdditiveGroup, Field};
 use num_bigint::BigUint;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
@@ -199,23 +201,67 @@ pub fn record_nonce(number: u64, kind: u64) -> Fr {
     packed(&[(64, number), (8, kind)])
 }
 
-/// Names and values of `rules`, in the profile's order.
-pub fn rules(clock: &str) -> Record {
-    let p = profile();
-    let order = p["rules_order"].as_array().expect("rules_order");
-    order.iter().fold(Record::new("RULES"), |r, name| {
-        let name = name.as_str().expect("name");
-        let (group, key) = name.split_once('.').expect("group");
-        let value = match group {
-            "clock" => &p["clocks"][clock][key],
-            _ => &p[group][key],
+/// The settings that `rules` covers, in the profile's order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings(Vec<u64>);
+
+impl Settings {
+    pub fn names() -> impl ExactSizeIterator<Item = &'static str> {
+        let order = profile()["rules_order"].as_array().expect("rules_order");
+        order.iter().map(|name| name.as_str().expect("name"))
+    }
+    /// The published profile with one of its clocks.
+    pub fn profile(clock: &str) -> Self {
+        let value = |name: &str| {
+            let (group, key) = name.split_once('.').expect("group");
+            let value = match group {
+                "clock" => &profile()["clocks"][clock][key],
+                _ => &profile()[group][key],
+            };
+            let n = value.as_u64().or_else(|| value.as_str()?.parse().ok());
+            n.unwrap_or_else(|| panic!("{name}"))
         };
-        let n = value
-            .as_u64()
-            .or_else(|| value.as_str()?.parse().ok())
-            .unwrap_or_else(|| panic!("{name}"));
-        r.with(name, n)
-    })
+        Self(Self::names().map(value).collect())
+    }
+    /// The rules of the profile with few places, for quick circuit tests.
+    pub fn compact() -> Self {
+        let sizes = [
+            ("members", 8),
+            ("nodes", 3),
+            ("slots", 4),
+            ("deposits", 4),
+            ("refresh", 8),
+            ("forced", 2),
+            ("key_depth", 3),
+            ("slot_depth", 2),
+            ("note_depth", 6),
+        ];
+        let set = |s: Self, (name, n): &(&str, u64)| s.with(&format!("capacity.{name}"), *n);
+        sizes.iter().fold(Self::profile("daily"), set)
+    }
+    pub fn new(values: Vec<u64>) -> Result<Self> {
+        if values.len() != Self::names().len() {
+            return Err("number of settings");
+        }
+        Ok(Self(values))
+    }
+    pub fn values(&self) -> &[u64] {
+        &self.0
+    }
+    pub fn place(name: &str) -> usize {
+        Self::names().position(|n| n == name).expect("setting")
+    }
+    pub fn get(&self, name: &str) -> u64 {
+        self.0[Self::place(name)]
+    }
+    pub fn with(mut self, name: &str, value: u64) -> Self {
+        self.0[Self::place(name)] = value;
+        self
+    }
+    pub fn record(&self) -> Record {
+        let both = Self::names().zip(&self.0);
+        both.fold(Record::new("RULES"), |r, (name, n)| r.with(name, *n))
+    }
 }
 
 pub fn context(chain: Fr, vault: Fr, asset: Fr, rules: Fr) -> Record {
@@ -235,13 +281,15 @@ pub fn recovery(secret: Fr) -> Record {
     Record::new("RECOVERY").with("secret", secret)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyLeaf {
     pub index: u64,
+    #[serde(with = "text")]
     pub b: Fr,
     pub epoch: u64,
     pub spend: Point,
     pub view: Point,
+    #[serde(with = "text")]
     pub recovery: Fr,
 }
 
@@ -297,12 +345,14 @@ pub fn remainder_salt(nk: Fr, marker: Fr) -> Record {
         .with("spent marker", marker)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grant {
+    #[serde(with = "text")]
     pub b: Fr,
     pub day: u64,
     pub settlement: u64,
     pub paid: u64,
+    #[serde(with = "text")]
     pub salt: Fr,
     pub durations: Vec<u64>,
     pub amounts: Vec<u64>,
@@ -374,7 +424,7 @@ pub fn filler(ctx: Fr, sequence: u64, slot: u64, random: Fr) -> Record {
         .with("random", random)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub node: u64,
     /// `index + 1`, or 0.
@@ -428,19 +478,31 @@ pub fn scores(ctx: Fr, day: u64, basis: Fr, salt: Fr, points: &[u64]) -> Record 
 }
 
 /// Fields as signed. A hostile order may hold any value below the modulus.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Order {
+    #[serde(with = "text")]
     pub day: Fr,
+    #[serde(with = "text")]
     pub number: Fr,
+    #[serde(with = "text")]
     pub action: Fr,
+    #[serde(with = "text")]
     pub index: Fr,
+    #[serde(with = "text")]
     pub epoch: Fr,
+    #[serde(with = "text")]
     pub node: Fr,
+    #[serde(with = "text")]
     pub round: Fr,
+    #[serde(with = "text")]
     pub amount: Fr,
+    #[serde(with = "text")]
     pub minimum: Fr,
+    #[serde(with = "text")]
     pub recipient: Fr,
+    #[serde(with = "text")]
     pub note: Fr,
+    #[serde(with = "text")]
     pub terms: Fr,
 }
 
@@ -464,13 +526,15 @@ impl Order {
 }
 
 /// Everything a slot commits to besides the order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Opening {
     pub sender: Option<Signature>,
     pub second: Option<Signature>,
     pub grant: Option<Grant>,
     pub position: u64,
+    #[serde(with = "text")]
     pub nk: Fr,
+    #[serde(with = "text")]
     pub random: Fr,
 }
 
@@ -676,6 +740,8 @@ pub struct Exit {
     pub amount: u64,
     pub destination: Fr,
     pub remainder: Fr,
+    /// What stays of each right, in order.
+    pub commitments: Vec<Fr>,
     /// `index + 1` for a forced exit, else 0.
     pub index: u64,
 }
@@ -708,6 +774,7 @@ impl Exit {
             .with("amount", self.amount)
             .with("destination", self.destination)
             .with("remainder root", self.remainder)
+            .list("remainder", self.commitments.iter().copied())
             .with("index + 1", self.index)
     }
 }

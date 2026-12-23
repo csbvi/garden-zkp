@@ -181,12 +181,19 @@ function exit(z, twist, given) {
             : balanceNote(kept, right?.day ?? 0n, salt);
     }
     const remainder = lie("remainder is left out", 0n, left.some(Boolean) ? rootOf(left, B) : 0n);
+    // The statement names what stays of each right, whatever the root says.
+    let told = left.map((x, i) => off(source === 3 ? `request with a remainder ${i}` : `remainder ${i} changed`, x));
+    if (source !== 3) {
+        const some = left.findIndex(Boolean);
+        told = lie("remainder left out of the statement", told.map((x, i) => i === some ? 0n : x), told);
+        told = lie("remainders in another order", told.toReversed(), told);
+    }
     const shown = source === 3 ? off("index of someone else", BigInt(index + 1)) : off("index is shown", 0n);
     const destination = below(1n << 251n), keyRoot = off("key root", keyTree.at(-1)[0]);
     const message = W("EXIT", ctx, source, sequence, clock, ...markers, amount, destination, remainder, shown);
     const by = lie("signed by someone else", secret(), spend);
     const public_ = statement(ctx, 4, source, ledger, sequence, source === 2 ? noted.root : 0n, keyRoot, clock, ...markers,
-        amount, destination, remainder, shown);
+        amount, destination, remainder, ...told, shown);
     const pad = make => list(E, i => rights[i] ? make(rights[i], i) : make({ day: 0n, settlement: 0n, paid: 0n, salt: 0n,
         balance: false, durations: zeros(N + 1), amounts: zeros(N + 1) }));
     const spot = noted.where, none = { position: 0n, inner: zeros(B), outer: zeros(T), exit: 0 };

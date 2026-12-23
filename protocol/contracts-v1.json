@@ -6,7 +6,7 @@
   "contracts": {
     "GardenVault": {
       "abi": "abi/v1/GardenVault.json",
-      "abi_sha256": "d29ab7a07753a7093c9da2c8d0efc6dcd3b0c0cafd7cbaa6af82a33a21fcead7"
+      "abi_sha256": "92b1683591d5c117d42f3b8e4d8789d673135e781f525b9476d0ed7e25686872"
     },
     "ProofRouter": {
       "abi": "abi/v1/ProofRouter.json",

@@ -9,8 +9,8 @@ const sizes = c => ({ M: c.members, N: c.nodes, O: c.slots, K: c.deposits, R: c.
     T: c.note_depth, E: c.exit_notes, D: c.key_depth, S: c.slot_depth });
 const full = sizes(profile.capacity);
 const small = sizes(development.capacity);
-// The size the model uses for its prepared closes.
-const compact = { M: 8, N: 3, O: 4, K: 4, R: 8, F: 2, P: 2, T: 6 };
+// The size the model uses for its prepared histories.
+const compact = { M: 8, N: 3, O: 4, K: 4, R: 8, F: 2, P: 2, T: 6, E: 8, D: 3, S: 2 };
 
 const places = z => z.M * (1 + z.P) + 2 * z.O + z.F;
 const batchDepth = z => Math.ceil(Math.log2(places(z)));
@@ -19,8 +19,8 @@ const later = rules.length - 1 - rules.indexOf("clock.day");
 const main = (name, ...given) => `{public [statement]} = ${name}(${given.join(", ")})`;
 const close = z => ["close.circom",
     main("Close", z.M, z.N, z.O, z.K, z.R, z.F, z.P, z.T, asset.min_order, policy.no_round_days)];
-const mains = { keys: ["keys.circom", main("Keys")], close_compact: close(compact) };
-for (const [size, z] of Object.entries({ small, full })) {
+const mains = { keys: ["keys.circom", main("Keys")] };
+for (const [size, z] of Object.entries({ small, full, compact })) {
     mains[`close_${size}`] = close(z);
     mains[`collect_${size}`] = ["collect.circom", main("Collect", batchDepth(z), z.T)];
     mains[`exit_${size}`] = ["exit.circom", main("Exit", z.M, z.N, z.E, batchDepth(z), z.T, later)];

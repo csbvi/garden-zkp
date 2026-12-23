@@ -127,6 +127,8 @@ pub struct Exit {
     pub amount: u64,
     pub destination: ContractAddress,
     pub remainder_root: u256,
+    /// What is left of each right, in the order of the markers, or zero.
+    pub commitments: Span<u256>,
     /// Position plus one for source 3, otherwise zero.
     pub position: u32,
 }

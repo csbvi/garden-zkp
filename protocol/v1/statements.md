@@ -75,13 +75,13 @@ Works in every mode, at any time.
 
 ## 4 exit · circuit `exit`
 
-Words, in order: `source` (C), `final ledger root` and `final sequence` (V, 0 unless source 1), `note root` (V, any recorded, 0 unless source 2), `key root` (V, current or within the overlap), `clock` (C), `exit_notes` × `marker` (C), `amount` (C), `destination` (C), `remainder root` (C), `index + 1` (C, 0 unless source 3).
+Words, in order: `source` (C), `final ledger root` and `final sequence` (V, 0 unless source 1), `note root` (V, any recorded, 0 unless source 2), `key root` (V, current or within the overlap), `clock` (C), `exit_notes` × `marker` (C), `amount` (C), `destination` (C), `remainder root` (C), `exit_notes` × `remainder` (C), `index + 1` (C, 0 unless source 3).
 
 | Source | Right | Accepted |
 | --- | --- | --- |
 | 1 | The member's whole account | After a freeze, once the last close is in effect |
 | 2 | Up to `exit_notes` **grant or balance** notes of one member. Never a ticket. | After a freeze at any time. Before it, at any time except from the scheduled lock of the oldest open day until that day is sealed or its seal window ends. |
-| 3 | A forced exit request. `amount`, markers and `remainder root` are 0. | Before a freeze |
+| 3 | A forced exit request. `amount`, markers, `remainder root` and each `remainder` are 0. | Before a freeze |
 
 The spending key signs `W(EXIT, ctx, source, final sequence, clock, markers, amount, destination, remainder root, index + 1)`.
 
@@ -91,7 +91,7 @@ The spending key signs `W(EXIT, ctx, source, final sequence, clock, markers, amo
 | Source 1: the account opens to the ledger root and `marker = W(MARK-ACCOUNT, nk, final sequence)` | Every non-zero marker is unspent, and no two are equal. Records them. |
 | Source 2: each used note is in the tree, belongs to `B`, and `marker = W(MARK, nk, commitment)`. Unused places are 0. | `clock` is not in the future. For source 1 it is not before the last close took effect. |
 | Sources 1 and 2: `amount` is above zero and at most the sum available at `clock`. Rights are used in the listed order, each in full before the next. | Destination is usable. `amount` is at most `total − paid out`, and `paid out` increases by it. |
-| `remainder root` holds, for each right in order, exactly what is left with the derived salt, or 0 when nothing is left. It is 0 only when nothing is left of any. | Appends a non-zero remainder root |
+| Each `remainder` is the commitment to exactly what is left of that right with the derived salt, or 0 when nothing is left. `remainder root` is the root over them, and 0 only when nothing is left of any. | Appends a non-zero remainder root and publishes the commitments with its position |
 | Source 3: `index` is the member's own | Source 3: `clock` is at most `key_overlap` old and later than that position's previous request. The member is active and has no request waiting. Then queues it. |
 
 For a grant, *available* is `vested − paid` and *what is left* is the whole note with a higher `paid`. It is empty only when `paid` equals the sum of its amounts. For an account, what is left is one balance note over cash plus LP, with release day 0.

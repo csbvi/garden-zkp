@@ -239,6 +239,8 @@ pub mod GardenVault {
         position: u64,
         leaf: u256,
         root: u256,
+        /// What an exit left. A bulletin holds those of a close or late award.
+        commitments: Span<u256>,
     }
     #[derive(Drop, starknet::Event)]
     struct ForcedExitQueued {
@@ -896,7 +898,7 @@ pub mod GardenVault {
     #[generate_trait]
     impl Trees of TreesTrait {
         #[inline(never)]
-        fn append(ref self: ContractState, tag: felt252, root: u256) {
+        fn append(ref self: ContractState, tag: felt252, root: u256, commitments: Span<u256>) {
             self.cut();
             let leaf = chain(tag, array![root].span());
             let (_, position) = self.note_state();
@@ -918,7 +920,10 @@ pub mod GardenVault {
             }
             assert(index == 0, 'note tree full');
             self.set_notes(value, position + 1);
-            self.log(Event::LeafAppended(LeafAppended { position, leaf, root: value }));
+            self
+                .log(
+                    Event::LeafAppended(LeafAppended { position, leaf, root: value, commitments }),
+                );
         }
         #[inline(never)]
         fn frontier_at(self: @ContractState, level: u32) -> u256 {
@@ -1396,7 +1401,7 @@ pub mod GardenVault {
                 self.mark(*marker);
             }
             self.roll(inputs.day);
-            self.append('BATCH', close.batch_root);
+            self.append('BATCH', close.batch_root, array![].span());
             self.record(inputs.day, inputs.sequence, close);
             self.apply_seats();
             self
@@ -1541,6 +1546,7 @@ pub mod GardenVault {
             words.append(exit.amount.into());
             words.append(to.into());
             words.append(exit.remainder_root);
+            words.append_span(exit.commitments);
             words.append(exit.position.into());
             words
         }
@@ -1569,7 +1575,7 @@ pub mod GardenVault {
             let books = self.owed();
             self.set_owed(Books { paid_out: books.paid_out + exit.amount, ..books });
             if exit.remainder_root != 0 {
-                self.append('EXIT-BATCH', exit.remainder_root);
+                self.append('EXIT-BATCH', exit.remainder_root, exit.commitments);
             }
             self.pay_out(EXIT, exit.destination, exit.amount, *exit.markers.at(0));
         }
@@ -1976,7 +1982,8 @@ pub mod GardenVault {
         fn exit(ref self: ContractState, exit: Exit, proof: Span<felt252>) {
             self.enter();
             let exit = BoxTrait::new(exit);
-            assert(exit.markers.len() == self.size(setting::EXIT_NOTES), 'markers');
+            let places = self.size(setting::EXIT_NOTES);
+            assert(exit.markers.len() == places && exit.commitments.len() == places, 'markers');
             assert(exit.clock <= get_block_timestamp(), 'clock');
             self.usable_key_root(exit.key_root);
             self.usable(exit.destination);
@@ -2034,7 +2041,7 @@ pub mod GardenVault {
                         ..books,
                     },
                 );
-            self.append('BATCH', batch_root);
+            self.append('BATCH', batch_root, array![].span());
             self.log(Event::Awarded(Awarded { number, statement, batch_root, bulletin_root }));
             self.leave();
         }

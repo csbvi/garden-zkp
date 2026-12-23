@@ -97,9 +97,12 @@ def story(vectors):
         elif kind == 3:
             row = [3, *limbs(words[2]), *limbs(words[3]), *words[4:]]
         elif kind == 4:
-            markers, (amount, destination, remainder, position) = words[8:-4], words[-4:]
+            places = (len(words) - 12) // 2
+            markers, commitments = words[8:8 + places], words[-1 - places:-1]
+            amount, destination, remainder = words[8 + places:11 + places]
             row = [4, words[2], *limbs(words[5]), *limbs(words[6]), words[7], len(markers),
-                   *flat(map(limbs, markers)), amount, destination, *limbs(remainder), position]
+                   *flat(map(limbs, markers)), amount, destination, *limbs(remainder),
+                   len(commitments), *flat(map(limbs, commitments)), words[-1]]
         elif kind in (7, 8):
             row = [5, words[2], words[3], words[9], *limbs(words[4]), *flat(map(limbs, words[10:]))]
         elif "scores" in step:

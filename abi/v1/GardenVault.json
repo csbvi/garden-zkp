@@ -811,6 +811,10 @@
         "type": "core::integer::u256"
       },
       {
+        "name": "commitments",
+        "type": "core::array::Span::<core::integer::u256>"
+      },
+      {
         "name": "position",
         "type": "core::integer::u32"
       }
@@ -1907,6 +1911,11 @@
       {
         "name": "root",
         "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "commitments",
+        "type": "core::array::Span::<core::integer::u256>",
         "kind": "data"
       }
     ]

@@ -433,6 +433,7 @@ pub impl Steps of StepsTrait {
             amount: 0,
             destination: account(PAYEE),
             remainder_root: 0,
+            commitments: array![0, 0].span(),
             position: index + 1,
         }
     }
@@ -465,6 +466,7 @@ pub impl Steps of StepsTrait {
         words.append(exit.amount.into());
         words.append(to.into());
         words.append(exit.remainder_root);
+        words.append_span(exit.commitments);
         words.append(exit.position.into());
         self.statement(4, words.span())
     }

@@ -145,7 +145,8 @@ fn before_the_rejections() -> (T, Span<felt252>) {
     t.at(3, 0).close(MISSED, Close { next_ledger_root: ledger_root, ..t.plan(0, 0) });
     // Member 1 collects, and member 4 joins.
     let markers = array![spent, 0, 0, 0, 0, 0, 0, 0].span();
-    t.exit(Exit { markers, ..t.leave(NOTES, spent, take(ref rows), t.time(3, 0)) });
+    let commitments = array![0, 0, 0, 0, 0, 0, 0, 0].span();
+    t.exit(Exit { markers, commitments, ..t.leave(NOTES, spent, take(ref rows), t.time(3, 0)) });
     let keys = Keys { spend: Point { x: 1, y: 2 }, view, recovery: 3 };
     let words = array![
         4, subject, 1, keys.spend.x, keys.spend.y, keys.view.x, keys.view.y, keys.recovery,

@@ -105,7 +105,7 @@ const xy = (name) => [`${name}.x`, `${name}.y`]
 const signature = (name) => [...xy(`${name}.R`), `${name}.S`]
 const grant = ["B", "day", "settlement", "paid", "salt",
     ...list("durations", nodes + 1), ...list("amounts", nodes + 1)]
-const exit = [...list("marker", exit_notes), "amount", "destination", "remainder root", "index + 1"]
+const exit = [...list("marker", exit_notes), "amount", "destination", "remainder root"]
 const roots = ["previous ledger root", "catalog root", "key root", "inbox root", "note root",
     "next ledger root", "batch root", "snapshot root", "bulletin root"]
 const close = ["[sequence:64, day:32, tickets issued:64, returned mask:16, spent mask:8]",
@@ -157,9 +157,9 @@ const orders = {
     "statement 1 seal": statement(close),
     "statement 2 missed": statement(close),
     "statement 3 collect": statement(["note root", "marker", "amount", "destination"]),
-    "exit message": ["EXIT", "ctx", "source", "final sequence", "clock", ...exit],
+    "exit message": ["EXIT", "ctx", "source", "final sequence", "clock", ...exit, "index + 1"],
     "statement 4 exit": statement(["source", "final ledger root", "final sequence", "note root", "key root",
-        "clock", ...exit]),
+        "clock", ...exit, ...list("remainder", exit_notes), "index + 1"]),
     "statement 5 challenge": statement(["day", "inbox root", ...count(3, (i) => xy(`promise key[${i}]`)).flat()]),
     "statement 6 keys": statement(["index", "old leaf", "new leaf", "B", "new epoch"]),
     "statement 7 late award": statement(award),
