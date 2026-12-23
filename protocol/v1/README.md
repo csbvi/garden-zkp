@@ -192,7 +192,7 @@ A **usable destination** is above zero, below 2²⁵¹, and neither the vault no
 | 3 Amount or minimum | The amount is zero, not a `u64`, or below `min_order` where it applies. For an entry, the fee or the LP would be zero. For a seed or entry, the LP is below `minimum`. For other actions, `minimum` is not 0. The fee rate of a node that does not exist counts as 0. |
 | 4 Node, round or terms | Actions 1 to 4: one of them differs from the day's catalog entry. Other actions: one of them is not 0. |
 | 5 Phase or seeding | The phase, the seeder, the node's opening LP or an earlier accepted seed that day does not allow the action. |
-| 6 Recipient | Transfer: the recipient is not active or did not sign. Seed: `recipient` is not the node's owner, or the owner did not sign. Claim or redemption: `recipient` is not 0. One signature is enough when both members are the same. |
+| 6 Recipient | Transfer: the recipient is not active or did not sign. Seed: `recipient` is not the node's owner, or the owner did not sign. Entry, claim or redemption: `recipient` is not 0. One signature is enough when both members are the same. |
 | 7 Balance | Not enough of the opening cash or LP is left. |
 | 8 Note or marker | Claim: the note does not match the order, is not the sender's, is not at that position, has too little vested, or its marker is spent or repeated. Other actions: `note` is not 0. |
 | 9 Destination | Withdrawal: the destination is not usable. |
