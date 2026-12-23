@@ -1,37 +1,51 @@
-# Synthetic accounting model
+# Model of protocol version 1
 
-Run the model from this directory with Rust 1.96.0.
+This Rust model runs any sequence of days under the [version 1 rules](../protocol/v1/README.md) and gives exact balances. It also writes the [test vectors](../protocol/v1/vectors.json) that the contract and the circuits are checked against. All its keys, salts and accounts are synthetic.
+
+Run it from this directory with Rust 1.96.0.
 
 ```sh
-cargo fmt --check
 cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
-cargo run --quiet --locked -- fixtures/inputs.json | cmp - fixtures/expected.json
+cargo run -q --locked -- vectors > ../protocol/v1/vectors.json
+cargo run -q --locked -- closes
+cargo run -q --locked -- witness "seed"
+cargo run -q --locked -- report "seed"
 ```
 
-The optional argument selects a pair of scenarios in the checked fixture format. Without it, the executable uses the embedded inputs. The executable exits unsuccessfully on invalid schema, noncanonical decimals, overflow or a scenario that cannot run the specified trace.
+| Command | Prints |
+| --- | --- |
+| `vectors` | The published vectors. A test fails when the file is out of date. |
+| `closes` | The names of the prepared closes |
+| `witness NAME` | Every private input of that close as JSON, under the signal names of the `close` circuit |
+| `report NAME` | Its public words, list digests, outcomes and balances |
+| `replay` | The result of each step of the histories given on standard input. The [independent check](../assurance/README.md) uses it. |
 
-## Fixture encoding
+Put `compact` before the name, or after `closes`, for the same closes in a small vault: 8 members, 3 nodes, 4 slots, 4 deposits, 8 key records, 2 forced exits, 2 decisions and a note tree of depth 6. `rules` keeps the values of the profile at that size.
 
-All numeric values in JSON are unsigned decimal strings without redundant leading zeroes. Reference amounts have four decimal places. Rehearsal amounts are raw six-decimal token units. The same arithmetic runs separately on each set of integers.
+## Vectors
 
-Each input digest is SHA-256 over the ASCII prefix `vault/model/input/v1` and nine unsigned integers in order. Encode each in 16 bytes, most significant byte first.
+| Key | Holds |
+| --- | --- |
+| `encodings` | Hashes, packing, trees, keys, signatures, encryption, and every record and statement with sample, zero and maximum values. These test hashing alone and are not consistent states. |
+| `vault` | The settings behind `ctx` in the histories |
+| `story` | One history from an empty vault to the last exit. Each step has its statement, and the roots and balances after it. |
+| `rejections` | Closes on one state, each with four orders. They cover all nine reasons and orders that fail two checks. |
+| `challenge` | An omitted order that all three operators had promised |
 
-1. Two opening positions, gross entry and budget, each bounded to 64 bits
-2. Two offer fees in basis points, each bounded to 16 bits
-3. Two scores, each bounded to 32 bits
-4. Payback in basis points, bounded to 16 bits
+Under `private` are values the vault never sees. Undecided pots are the rewards of closed days that have no decision.
 
-The digest reproduces synthetic inputs. Its predictable preimage provides no hiding. It must never be used for confidential records. The grant identifier has a separate `vault/model/grant/v1` domain, followed by beneficiary, node, round, earning day, source (1 fee, 2 payback, 3 owner), adjustment flag and adjustment ID or zero in the same 16-byte encoding.
+## Parts
 
-## Trace
+| File | Does |
+| --- | --- |
+| `field`, `poseidon`, `jubjub` | Arithmetic, hashing and signatures. They are not constant-time. |
+| `encoding` | Every hashed record |
+| `rules` | The money rules and the catalog, without cryptography |
+| `vault` | The same operations with their commitments, notes, markers and bulletins |
+| `story`, `witness`, `vectors`, `replay` | The histories and what the commands print |
 
-The first two closes seed one position and transfer part of it. Day 2 accepts a third holder's entry. Day 3 reserves the budget, which settles using the immutable day 3 opening. Fees and positions follow holder order. Awards follow the first owner, three holders, then the second owner. Vesting observations use whole days since day 3 closed. Zero-activity days between observations are simulated and omitted from the journal.
+After every change the rules check that the total equals all cash, LP, unpaid grants, balance notes, undecided pots, carry, residue and what was paid out.
 
-Each row checks that custody equals pending deposits U, pending funding F, ledger L, outstanding tickets T and quarantined surplus Q combined. L separately counts cash, principal, pending budgets, carry, unpaid grants and local residue. The freeze branch diverges at the day 3 close. It redeems one fifth of gross entry, issues a ticket for three fifths of redemption and compares collection before and after freeze. The remaining cash exits separately. The model then verifies that a delayed settlement preserves the holder's full award.
+The model does not follow the clock, except for vesting and the funding of corrections. Its caller chooses when to lock, close and freeze, and which queue entries a close takes. Deposits before a close, token balances and roles belong to the vault contract.
 
-## Scope
-
-This local, in-memory oracle consumes authenticated, ordered instructions, authorized offer and key changes, an external clock and final score decisions in ascending node ID order. Funding targets the current day and locks its eligible nodes and offer terms. The lowest matching receipt ID anchors all confirmed reward funding for that day. A freeze reserves this funding on a no-order snapshot before any principal can exit. Node eligibility persists after retirement. An owner with no live offer earns the full award on an 800-day clock, with round zero reserved for that case. A correction requires a separately identified receipt bound to a settled day and adjustment. Omit settlement for a missing or disputed decision. A lost funding source or changed key cannot silently replace an earlier receipt. Receipt IDs and per-subject authorization IDs are separate namespaces.
-
-The model checks economic effects, expiry by inclusive day, epochs, recipient acceptance, floors, replay and bounds. Its authorization inputs must be validated by the caller. Cryptographic validation, consensus, archival durability and real payments are outside the model. Transaction rollback uses cloned state, and all historical openings remain available in memory. Tests drop the current ledger and rebuild it from a fixed initial scenario and serialized order histories. A failure triggers operation deletion to shrink the reproducer. This checks replay in a single process. It does not measure production throughput or archival recovery.
+`fixtures/` belongs to the earlier local profile. Its proof and recovery tests still read those files.
