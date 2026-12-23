@@ -249,6 +249,85 @@
       "main": "Day(8,8,2,2,8,19,32,1,4,1)"
     }
   },
+  "packed_counts": {
+    "m=16 k=8 packed=1 O2": {
+      "compile_rss_mib": 2838,
+      "compile_seconds": 325.55,
+      "constraints": 614920,
+      "main": "Day(16,8,8,2,8,19,32,1,4,1,1)",
+      "nonzero": [
+        2786408,
+        4305755,
+        2596531
+      ],
+      "r1cs_bytes": 361091424,
+      "rows": 614920,
+      "wires": 614911
+    },
+    "m=4 k=2 packed=1 O2": {
+      "compile_rss_mib": 1548,
+      "compile_seconds": 144.85,
+      "constraints": 311222,
+      "main": "Day(4,8,2,2,8,19,32,1,4,1,1)",
+      "nonzero": [
+        1168848,
+        1826277,
+        1542781
+      ],
+      "r1cs_bytes": 169592424,
+      "rows": 311222,
+      "setup": {
+        "domain_power": 19,
+        "phase1_seconds": 46.2,
+        "setup_rss_mib": 3194,
+        "setup_seconds": 694.2,
+        "zkey_bytes": 265062560
+      },
+      "wires": 311629
+    },
+    "m=4 k=8 packed=1 O2": {
+      "compile_rss_mib": 1723,
+      "compile_seconds": 133.95,
+      "constraints": 370604,
+      "main": "Day(4,8,8,2,8,19,32,1,4,1,1)",
+      "nonzero": [
+        1499092,
+        2315633,
+        1686963
+      ],
+      "r1cs_bytes": 205475160,
+      "rows": 370604,
+      "wires": 370879
+    },
+    "m=8 k=8 packed=1 O1": {
+      "compile_rss_mib": 1138,
+      "compile_seconds": 32.15,
+      "constraints": 1031408,
+      "main": "Day(8,8,8,2,8,19,32,1,4,1,1)",
+      "nonzero": [
+        782075,
+        528949,
+        2718450
+      ],
+      "r1cs_bytes": 165689848,
+      "rows": 1031408,
+      "wires": 1031472
+    },
+    "m=8 k=8 packed=1 O2": {
+      "compile_rss_mib": 2084,
+      "compile_seconds": 265.99,
+      "constraints": 452395,
+      "main": "Day(8,8,8,2,8,19,32,1,4,1,1)",
+      "nonzero": [
+        1926230,
+        2970809,
+        1993872
+      ],
+      "r1cs_bytes": 257122272,
+      "rows": 452395,
+      "wires": 452578
+    }
+  },
   "parts": {
     "8 scalars as 16 limbs": {
       "compile_rss_mib": 137,

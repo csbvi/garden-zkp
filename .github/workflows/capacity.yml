@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: capacity-${{ github.ref }}
+  group: capacity-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -17,18 +17,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: tooling
+          # One small day through both provers, as a check of the tools.
+          - name: tooling, released prover
             args: --members 3 --slots 1 --prior 1 --deposits 1 --refresh 1 --slow-ranges --rtt-ms 20
-          - name: members-4
-            args: --members 4 --shape contributor --nodes 8 --rtt-ms 20
-          - name: members-8
-            args: --members 8 --shape contributor --nodes 8 --rtt-ms 20
-          - name: members-8-packed
-            args: --members 8 --shape contributor --nodes 8 --packed 1 --no-traffic
-          - name: members-16
-            args: --members 16 --shape contributor --nodes 8 --no-traffic
-          - name: members-32
-            args: --members 32 --shape contributor --nodes 8 --no-traffic
+          - name: tooling, joint.rs
+            args: --members 3 --slots 1 --prior 1 --deposits 1 --refresh 1 --rtt-ms 20 --engine library
+          - name: 32 members packed
+            args: --members 32 --shape contributor --nodes 8 --packed 1 --engine library
+          - name: 64 members packed
+            args: --members 64 --shape contributor --nodes 8 --packed 1 --engine library
+          - name: 128 members packed
+            args: --members 128 --shape contributor --nodes 8 --packed 1 --engine library
     name: timed ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -40,52 +39,13 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Add swap for the compiler and the setup
+        run: |
+          sudo fallocate -l 48G /capacity.swap
+          sudo chmod 600 /capacity.swap
+          sudo mkswap /capacity.swap
+          sudo swapon /capacity.swap
       - run: nproc && free -m && df -h /
       - run: bash assurance/capacity/run.sh point ${{ matrix.args }} --out "$RUNNER_TEMP/result.json"
       - if: always()
         run: cat "$RUNNER_TEMP/result.json"
-
-  count:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { members: 8, packed: 0 }
-          - { members: 32, packed: 0 }
-          - { members: 128, packed: 0 }
-          - { members: 128, packed: 1 }
-    name: count ${{ matrix.members }} members, packed ${{ matrix.packed }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - run: npm ci --ignore-scripts --prefix proof
-      - name: Install the native compiler of the same version
-        run: |
-          curl --fail --silent --show-error --location --retry 3 \
-            https://github.com/iden3/circom/releases/download/v2.2.3/circom-linux-amd64 -o "$RUNNER_TEMP/circom"
-          echo "85342c7ff332d948df7c0c50ecf201e6129349aef550ce873f3c811b79fe53a3  $RUNNER_TEMP/circom" | sha256sum --check -
-          chmod +x "$RUNNER_TEMP/circom"
-          "$RUNNER_TEMP/circom" --version
-      - name: Count constraints
-        run: |
-          export PATH="$PWD/proof/node_modules/.bin:$PATH"
-          mkdir "$RUNNER_TEMP/work"
-          python3 -B - <<'PY'
-          import os, sys
-          from pathlib import Path
-          sys.path.insert(0, "assurance/capacity")
-          import bench
-          point = dict(bench.DEFAULTS, members=${{ matrix.members }}, packed=${{ matrix.packed }}, nodes=8, shape="contributor")
-          bench.sources(Path(os.environ["RUNNER_TEMP"]) / "work", bench.main_template(point))
-          print(bench.main_template(point))
-          PY
-          cd "$RUNNER_TEMP/work"
-          /usr/bin/time -v "$RUNNER_TEMP/circom" main.circom --r1cs --O2
-          ls -l main.r1cs
