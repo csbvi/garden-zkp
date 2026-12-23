@@ -8,7 +8,17 @@ const profile = require("../../protocol/v1/profile.json");
 const FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 const ORDER = 2736030358979909402780800718157159386076813972158567259200215660948447373041n;
 
-const poseidon = fields => lite["poseidon" + fields.length](fields.map(BigInt));
+// Days repeat most of their hashes, so results are kept.
+const known = new Map();
+function poseidon(fields) {
+    const key = fields.join();
+    let hash = known.get(key);
+    if (hash === undefined) {
+        if (known.size > 1e6) known.clear();
+        known.set(key, hash = lite["poseidon" + fields.length](fields.map(BigInt)));
+    }
+    return hash;
+}
 const P = (a, b) => poseidon([a, b]);
 const tag = name => BigInt("0x" + Buffer.from(name, "ascii").toString("hex"));
 

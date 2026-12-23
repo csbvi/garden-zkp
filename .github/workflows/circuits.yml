@@ -5,9 +5,15 @@ on:
     paths:
       - .github/workflows/circuits.yml
       - circuits/**
+      - model/**
       - proof/package-lock.json
       - protocol/v1/**
   workflow_dispatch:
+    inputs:
+      full:
+        description: Prove the full day and the full late award
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,9 +23,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  library:
+  rules:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: library
+            run: node circuits/tags.cjs --check && node circuits/test/lib.cjs
+          - name: close 1 of 4
+            run: node circuits/test/close.cjs 0 4
+          - name: close 2 of 4
+            run: node circuits/test/close.cjs 1 4
+          - name: close 3 of 4
+            run: node circuits/test/close.cjs 2 4
+          - name: close 4 of 4
+            run: node circuits/test/close.cjs 3 4
+          - name: member
+            run: node circuits/test/member.cjs
+          - name: model
+            run: |
+              rustup toolchain install 1.96.0 --profile minimal
+              cargo +1.96.0 build --release --locked --manifest-path model/Cargo.toml --target-dir "$RUNNER_TEMP/model"
+              node circuits/test/model.cjs "$RUNNER_TEMP/model/release/vault-model"
+    name: rules ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -32,5 +60,90 @@ jobs:
       - run: |
           echo "NODE_PATH=$PWD/proof/node_modules" >> "$GITHUB_ENV"
           echo "$PWD/proof/node_modules/.bin" >> "$GITHUB_PATH"
-      - run: node circuits/tags.cjs --check
-      - run: node circuits/test/lib.cjs
+      - run: bash circuits/tools.sh
+      - name: Run the checks
+        run: ${{ matrix.run }}
+
+  # One proof of each circuit, verified by snarkjs and in Cairo. The keys are
+  # made here and protect nothing.
+  proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        circuit: [close_small, collect, exit, keys, challenge, award_small]
+    name: proof ${{ matrix.circuit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --prefix proof
+      - run: |
+          echo "NODE_PATH=$PWD/proof/node_modules" >> "$GITHUB_ENV"
+          echo "$PWD/proof/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: bash circuits/tools.sh
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: bash scripts/ci-tools.sh cairo
+      - run: python -m pip install 'garaga==2.0.0'
+      - id: compile
+        run: python3 -Bu circuits/prove.py compile ${{ matrix.circuit }} "$RUNNER_TEMP/work"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/work/keys
+          key: circuit-keys-${{ steps.compile.outputs.fingerprint }}
+      - run: python3 -Bu circuits/prove.py prove ${{ matrix.circuit }} "$RUNNER_TEMP/work" --cairo
+
+  full:
+    if: github.event_name == 'workflow_dispatch' && inputs.full
+    strategy:
+      fail-fast: false
+      matrix:
+        circuit: [close_full, award_full]
+    name: full ${{ matrix.circuit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --prefix proof
+      - run: |
+          echo "NODE_PATH=$PWD/proof/node_modules" >> "$GITHUB_ENV"
+          echo "$PWD/proof/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: bash circuits/tools.sh
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: bash scripts/ci-tools.sh cairo
+      - run: python -m pip install 'garaga==2.0.0'
+      - name: Make room for the setup
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo fallocate -l 32G /circuits.swap
+          sudo chmod 600 /circuits.swap
+          sudo mkswap /circuits.swap
+          sudo swapon /circuits.swap
+      - id: compile
+        run: python3 -Bu circuits/prove.py compile ${{ matrix.circuit }} "$RUNNER_TEMP/work"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/work/keys
+          key: circuit-keys-${{ steps.compile.outputs.fingerprint }}
+      - name: Every close of the model at the full size
+        if: matrix.circuit == 'close_full'
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 build --release --locked --manifest-path model/Cargo.toml --target-dir "$RUNNER_TEMP/model"
+          NODE_OPTIONS=--max-old-space-size=14000 node circuits/test/model.cjs "$RUNNER_TEMP/model/release/vault-model" "$RUNNER_TEMP/work"
+      - run: python3 -Bu circuits/prove.py prove ${{ matrix.circuit }} "$RUNNER_TEMP/work" --prover rapidsnark --cairo
