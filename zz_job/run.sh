@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Everything lives in one temporary directory, removed on exit.
+# Usage: run.sh [simulation] [encoding] [full]. The default is the first two, without the
+# collaborative proof. Everything lives in one temporary directory, removed on exit.
+# The exit status is non-zero when any part fails.
 set -uo pipefail
 R=$(mktemp -d); trap 'rm -rf -- "$R"' EXIT
 export RUNNER_TEMP=$R GITHUB_PATH=$R/path TMPDIR=$R/tmp SCARB_CACHE=$R/scarb-cache SCARB_CONFIG=$R/scarb-config \
@@ -17,4 +19,4 @@ npm ci --ignore-scripts --prefix proof >"$R/n.log" 2>&1 || { tail "$R/n.log"; ex
 export PATH="$R/repo/proof/node_modules/.bin:$PATH" PYTHONPATH="$R/repo:$R/repo/zz_job"
 scarb --version; snforge --version
 curl -sfL https://raw.githubusercontent.com/starkware-libs/sequencer/1e9fb7a3c3aca31105a997a0f41e9928db913bc8/crates/apollo_compile_to_casm/resources/allowed_libfuncs.json -o "$R/libfuncs.json" || echo no-libfunc-list
-python -Bu zz_job/job.py; echo "job exit $?"
+python -Bu zz_job/job.py "$@"; status=$?; echo "job exit $status"; exit "$status"

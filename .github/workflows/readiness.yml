@@ -13,6 +13,11 @@ concurrency:
 
 jobs:
   measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [simulation, encoding]
+    name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -26,4 +31,4 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - run: bash zz_job/run.sh
+      - run: bash zz_job/run.sh ${{ matrix.part }}
