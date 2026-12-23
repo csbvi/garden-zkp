@@ -1,0 +1,160 @@
+use vault_model::encoding::*;
+use vault_model::field::{big, fr};
+use vault_model::rules::*;
+use vault_model::story::{Ask, World, FIRST_DAY};
+use vault_model::vault::*;
+
+const DAY: u64 = 86_400;
+
+/// Three members, a funded day and its decision.
+fn world() -> (World, Sealed) {
+    let mut w = World::new(Shape::compact(), 3);
+    for m in w.members.clone() {
+        w.vault.keys_changed(&m).expect("keys");
+    }
+    let deposits = (0..3).map(|m| w.deposit(m, 5_000_000)).collect();
+    let today = Today {
+        deposits,
+        funding: 900,
+        ..Today::default()
+    };
+    w.close("first", today);
+    let today = Today {
+        funding: 8_000_000,
+        ..Today::default()
+    };
+    w.close("second", today);
+    let decision = w.post(FIRST_DAY + 1, None, &[(0, 1), (1, 3)]);
+    let today = Today {
+        decisions: vec![decision],
+        ..Today::default()
+    };
+    let sealed = w.close("third", today);
+    (w, sealed)
+}
+
+/// A member needs only the seed, the bulletins and the public chain.
+#[test]
+fn a_member_rebuilds_everything_from_bulletins() {
+    let mut w = World::new(Shape::compact(), 1);
+    let member = w.members[0].clone();
+    w.vault.keys_changed(&member).unwrap();
+    let deposits = vec![w.deposit(0, 5_000_000)];
+    let today = Today {
+        deposits,
+        ..Today::default()
+    };
+    let first = w.close("first", today).bulletin;
+    let shared = first.points[0].unwrap().times(&member.view);
+    let key = record_key(shared).hash();
+    let places = w.vault.shape().places() as u64;
+
+    let sealed = w.close("second", Today::default());
+    for (sequence, b) in [(1, &first), (2, &sealed.bulletin)] {
+        let cipher = b.records[0].as_ref().unwrap();
+        let words = decrypt(cipher, 15, [key, b.attempt], record_nonce(sequence, 1)).unwrap();
+        assert_eq!(words[0], fr(5_000_000u64));
+        let salt = salt(key, b.attempt, places).hash();
+        let leaf = account(0, member.b(), key, 5_000_000, &[0; 3], salt).hash();
+        assert_eq!(b.accounts[0], leaf);
+        let next = ledger(root(&b.accounts, 3), b.rest).hash();
+        if sequence == 2 {
+            assert_eq!(sealed.public.next_ledger, next);
+        }
+        assert!(b.records[1..].iter().all(Option::is_none));
+    }
+    // The fee note of the second close, for a member active before it.
+    let grant = Grant {
+        b: member.b(),
+        day: FIRST_DAY + 1,
+        settlement: 0,
+        paid: 0,
+        salt: salt(key, sealed.bulletin.attempt, 0).hash(),
+        durations: vec![800; 4],
+        amounts: vec![0; 4],
+    };
+    assert_eq!(sealed.bulletin.notes[0], grant.record(w.vault.ctx).hash());
+}
+
+#[test]
+fn a_key_change_moves_the_record_key_and_ends_the_old_one() {
+    let (mut w, _) = world();
+    let old = w.members[1].clone();
+    w.members[1] = old.rotated(&mut w.draw);
+    let before = w.vault.seals[1].unwrap();
+    let skipped = w.members[1].rotated(&mut w.draw);
+    assert!(w.vault.keys_changed(&skipped).is_err());
+    w.vault.keys_changed(&w.members[1]).unwrap();
+    // One change may wait at a time.
+    assert!(w.vault.keys_changed(&skipped).is_err());
+    let ask = Ask {
+        who: 1,
+        action: WITHDRAW,
+        amount: 1,
+        recipient: fr(99u64),
+        ..Ask::default()
+    };
+    let good = w.place(ask);
+    let new = std::mem::replace(&mut w.members[1], old);
+    let stale = w.place(ask);
+    w.members[1] = new;
+    let today = Today {
+        slots: vec![good, stale],
+        ..Today::default()
+    };
+    let sealed = w.close("rotation", today);
+    let reason = |i: usize| sealed.result.outcomes[i].as_ref().unwrap().reason;
+    assert_eq!([reason(0), reason(1)], [0, 1]);
+    let after = w.vault.seals[1].unwrap();
+    assert!(after.b == before.b && after.key != before.key);
+}
+
+#[test]
+fn corrections_are_funded_during_admission() {
+    let (w, _) = world();
+    let start = (FIRST_DAY + 3) * DAY;
+    let fund = |time: u64| {
+        let mut w = w.clone();
+        let posted = w.post(FIRST_DAY + 1, Some(5), &[(0, 1)]);
+        w.vault.fund_correction(&posted, time)
+    };
+    assert_eq!(fund(start), Ok(()));
+    assert_eq!(fund(start + 71_999), Ok(()));
+    assert_eq!(fund(start + 72_000), Err("admission is closed"));
+    assert_eq!(fund(start - 1), Err("admission is closed"));
+    assert_eq!(fund(start + DAY), Err("admission is closed"));
+}
+
+#[test]
+fn a_note_pays_only_once_and_only_its_owner() {
+    let (mut w, _) = world();
+    let depth = w.vault.batch_depth();
+    let position = (2 << depth) + 4;
+    let (one, two) = (w.members[1].clone(), w.members[2].clone());
+    let to = fr(77u64);
+    let clock = (FIRST_DAY + 402) * DAY;
+    // Three quarters of the pot over 800 days, after 400 of them.
+    let mut exit = |m: &Member, positions: &[u64], amount| {
+        w.vault
+            .exit_notes(m, positions, amount, clock, to)
+            .map(|l| l.remainder)
+    };
+    assert!(exit(&two, &[position], 1).is_err());
+    assert!(exit(&one, &[position, position], 1).is_err());
+    assert!(exit(&one, &[position], 3_000_001).is_err());
+    let left = exit(&one, &[position], 3_000_000).unwrap();
+    assert!(matches!(&left[0], Some(Note::Grant(g)) if g.paid == 3_000_000));
+    assert_eq!(exit(&one, &[position], 1), Err("spent"));
+}
+
+#[test]
+fn salts_and_markers_never_repeat() {
+    let (w, sealed) = world();
+    let mut seen = std::collections::BTreeSet::new();
+    for batch in &w.vault.batches {
+        assert!(batch.commitments.iter().all(|c| seen.insert(*c)));
+    }
+    let markers: std::collections::BTreeSet<_> = sealed.public.markers.iter().collect();
+    assert_eq!(markers.len(), w.vault.shape().slots);
+    assert!(big(w.vault.address).bits() <= 251);
+}

@@ -9,3 +9,5 @@
 /keys/
 __pycache__/
 .DS_Store
+/assurance/node_modules/
+/model/target/
