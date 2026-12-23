@@ -14,7 +14,7 @@ This document defines the records, the daily close, the member proofs and the va
 
 ## Encoding
 
-Three hashes are used, all BN254 Poseidon with circomlib parameters.
+Three hashes are used, all BN254 Poseidon with circomlib parameters. [vectors.json](vectors.json) has values for every encoding.
 
 | Hash | Definition | Used for |
 | --- | --- | --- |
@@ -43,6 +43,8 @@ Each tag belongs to one of the two formats, listed in the profile. The number of
 - The `K` tree follows the places of the refresh queue.
 - Decision type is 0 for ordinary and 1 for a correction.
 - A curve point takes two words, x then y.
+- In a packed list the first entry takes the lowest bits. Bit `i` of a mask is entry `i`.
+- Signatures are EdDSA over Baby Jubjub with Poseidon, as in circomlib: `S·G = R + 8·h·A` with `h = Poseidon(R.x, R.y, A.x, A.y, message)` and `S` below the subgroup order. A signature takes three words: `R.x`, `R.y`, `S`.
 - A forced exit appears in its member's record as action 7, reason 0.
 
 ## Keys and members
@@ -233,7 +235,7 @@ Every active member receives one record of the same size in every close. The pla
 - `cash, lp[N], fee grants[N]`, then for each decision `LP shares[N], own share`. All are 64-bit, packed three per word.
 - two words for each slot and one pair for a forced exit: `[action:64, reason:64, amount:64]`, then the destination or note commitment. They are zeros unless the action was the member's own.
 
-Records use the Poseidon duplex cipher with three words per permutation and one authentication word, as in `@zk-kit/poseidon-cipher`. The key is `(record key, attempt)` and the nonce is `[sequence or decision number:64, kind:8]`.
+Records use the Poseidon duplex cipher with three words per permutation and one authentication word, as in `@zk-kit/poseidon-cipher`. The length in its first state is the number of plaintext words, 30 in this profile. The key is `(record key, attempt)` and the nonce is `[sequence or decision number:64, kind:8]`.
 
 The **bulletin** is `attempt`, `rest`, all `K` values, all ciphertexts, the account leaves and the note commitments, at fixed positions. The proof shows that `bulletin root = W(BULLETIN, attempt, rest, K root, record root, accounts root, batch root)`. `K root` is a tree with leaves `P(K.x, K.y)`, and `record root` is a tree with leaves `W(ENVELOPE, ciphertext words …)`. Unused `K` and record leaves are 0. For a late award, `K root` is 0, and `rest` and `accounts root` are the final ones. Its record has the same size, with the award in the first decision place and zeros elsewhere. The **archive** is every bulletin since sequence 1, including late awards. Replicas keep all of it until the last right is paid. Anyone who downloads it can build every tree path without asking for a particular member's data.
 
