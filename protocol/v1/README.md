@@ -34,6 +34,17 @@ Each tag belongs to one of the two formats, listed in the profile. The number of
 
 `ctx = H(CTX, 1, chain, vault, asset, rules)` binds every statement, signature and commitment to one vault. `rules = H(RULES, …)` over the settings named in `rules_order` in the profile, in that order, with the one clock set the vault uses. The vault computes it from its own settings, so the settings cannot differ from the value it proves against.
 
+**Positions and codes.**
+
+- Nodes count from 0, and node `n` is leaf `n` of the catalog tree. Members count from 0. Only fields described as `index + 1` are shifted.
+- A tree is padded with empty leaves to the next power of two. The remainder tree of an exit is padded to the depth of a batch.
+- A note's position in the note tree is `leaf index × 2^batch depth + place`. With 419 places the batch depth is 9.
+- Batch size means the number of places, 419 in this profile, not the padded size.
+- The `K` tree follows the places of the refresh queue.
+- Decision type is 0 for ordinary and 1 for a correction.
+- A curve point takes two words, x then y.
+- A forced exit appears in its member's record as action 7, reason 0.
+
 ## Keys and members
 
 A member holds one recovery seed. Everything else derives from it and the epoch number.
@@ -86,7 +97,7 @@ A **node** is a place that can have backers. An account holds one LP balance per
 
 `settlement` is 0 for entry fees and otherwise the decision number plus one. The first `N` amounts are the LP shares, one per node. The last is the member's own contribution share, with its own duration. An entry-fee note has an own share of 0 and an own duration of 800. `release day` is 0 in this profile. A ticket's `slot` is its place in the batch, including tickets from forced exits.
 
-**Batches.** Each close produces the same number of notes in the same order: one fee note and one note per decision for every position, then one claim remainder and one ticket for every slot, then one ticket for every forced exit. A note with zero amounts is still a salted commitment. An unused place holds `W(DUMMY, random)`, which no proof accepts. A batch from a late award has the same layout. It uses the first decision's places, and every other place is unused.
+**Batches.** Each close produces the same number of notes in the same order: one fee note and one note per decision for every position, then one claim remainder and one ticket for every slot, then one ticket for every forced exit. A note with zero amounts is still a salted commitment. An unused place holds `W(DUMMY, random)`, which no proof accepts. Places are unused for a position that was not active in the opening accounts (fee notes) or in the decision's snapshot (reward notes), and for a decision that this close does not settle. A batch from a late award has the same layout. It uses the first decision's places, and every other place is unused.
 
 **The note tree** is append-only and the vault maintains it. Each close and each late award append one leaf `H(BATCH, batch root)`. An exit that leaves a remainder appends one leaf `H(EXIT-BATCH, remainder root)`, a small tree with one place per right used. Every historical root stays valid, because a marker already prevents a second payment. Simultaneous exits do not invalidate each other.
 
@@ -172,7 +183,19 @@ In this order, from the opening state:
 
 A **usable destination** is above zero, below 2²⁵¹, and neither the vault nor the asset. `min_order` applies to seeds, entries and transfers. Fees, LP and cash credited today count from the next opening. A deposit made on day D can first be spent on D+1.
 
-**Rejection.** A rejected order changes nothing. The first failing reason applies: 1 authorization, 2 day or number, 3 amount or minimum, 4 node, round or terms, 5 phase, seeder or seeding, 6 recipient, 7 balance, 8 note or marker, 9 destination. The proof computes the reason, so an operator cannot reject a valid order that was locked.
+**Rejection.** A rejected order changes nothing. The proof computes the reason, so an operator cannot reject a valid order that was locked. Reasons are checked in this order and the first failure applies.
+
+| Reason | Fails when |
+| --- | --- |
+| 1 Authorization | The action is unknown, the sender is not in the key root or not active, the epoch is wrong, or the sender's signature is bad. |
+| 2 Day or number | The day is wrong, or `number` is not a `u64` above the member's last accepted one that day. That starts at 0. |
+| 3 Amount or minimum | The amount is zero, not a `u64`, or below `min_order` where it applies. For an entry, the fee or the LP would be zero. For a seed or entry, the LP is below `minimum`. For other actions, `minimum` is not 0. The fee rate of a node that does not exist counts as 0. |
+| 4 Node, round or terms | Actions 1 to 4: one of them differs from the day's catalog entry. Other actions: one of them is not 0. |
+| 5 Phase or seeding | The phase, the seeder, the node's opening LP or an earlier accepted seed that day does not allow the action. |
+| 6 Recipient | Transfer: the recipient is not active or did not sign. Seed: `recipient` is not the node's owner, or the owner did not sign. Claim or redemption: `recipient` is not 0. One signature is enough when both members are the same. |
+| 7 Balance | Not enough of the opening cash or LP is left. |
+| 8 Note or marker | Claim: the note does not match the order, is not the sender's, is not at that position, has too little vested, or its marker is spent or repeated. Other actions: `note` is not 0. |
+| 9 Destination | Withdrawal: the destination is not usable. |
 
 **Claims.** The slot fixes the note's opening, its position and `nk`. The proof opens the note tree at that position, so it can show either that the note is there or that something else is. A claim publishes the note's true marker in two cases: it is accepted, or it is rejected because that marker is already spent or was used by an earlier accepted claim in the same close. Any other rejected claim publishes a filler, so the grant stays usable. The vault tells the proof which published markers are already spent, and accepts a close that contains them.
 
