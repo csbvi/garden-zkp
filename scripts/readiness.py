@@ -90,14 +90,16 @@ def main(argv=None):
         if not changes.keys() <= LIMITS.keys():
             parser.error("unknown limit")
         limits.update(changes)
-    rows = [row for path in args.classes for row in measure(path, limits)]
+    # Test builds are never declared.
+    classes = [path for path in args.classes if not path.name.endswith(".test.contract_class.json")]
+    rows = [row for path in classes for row in measure(path, limits)]
     rows += [size(limits, name, "calldata_felts", value) for name, value in args.calldata]
     rows += [size(limits, name, "l2_gas", value) for name, value in args.l2_gas]
     if not rows:
         parser.error("nothing to check")
     for row in [("subject", "limit", "measured", "maximum", "used", "verdict"), *rows]:
         print("{:<44} {:<15} {:>13} {:>13} {:>7}  {}".format(*map(str, row)))
-    return int(any(row[-1] == "fail" for row in rows))
+    return int(any(row[-1] in ("fail", "not measured") for row in rows))
 
 
 if __name__ == "__main__":

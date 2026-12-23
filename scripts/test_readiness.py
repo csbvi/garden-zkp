@@ -66,8 +66,15 @@ class ReadinessTest(unittest.TestCase):
         before = self.run_cli(path)[1]["class_bytes"]
         self.assertEqual(self.run_cli(self.build(10, casm=1, debug=5000000))[1]["class_bytes"], before)
 
-    def test_missing_casm_is_reported(self):
-        self.assertEqual(self.run_cli(self.build(10))[1]["casm_felts"][-1], "not measured")
+    def test_missing_casm_is_a_failure(self):
+        status, rows = self.run_cli(self.build(10))
+        self.assertEqual((status, rows["casm_felts"][-1]), (1, "not measured"))
+
+    def test_test_builds_are_ignored(self):
+        unused = self.root / "pkg_Sample.test.contract_class.json"
+        unused.write_text("{}")
+        status, rows = self.run_cli(unused, self.build(10, casm=1))
+        self.assertEqual((status, rows["casm_felts"][-1]), (0, "pass"))
 
     def test_transaction_values_and_custom_limits(self):
         status, rows = self.run_cli("--calldata", "seal=2680", "--l2-gas", "seal=800000000")
