@@ -1,0 +1,180 @@
+{
+  "profile": "v1",
+  "status": "draft",
+  "deployment": null,
+  "chain": "SN_SEPOLIA",
+  "hash": {
+    "permutation": "poseidon-bn254-circomlib",
+    "node": "P(left,right)",
+    "chain": "H: h0=P(tag,n); hi=P(h(i-1),xi)",
+    "wide": "W: 16 fields, then the digest and 15 more; at least 3 fields"
+  },
+  "capacity": {
+    "status": "provisional",
+    "members": 128,
+    "nodes": 8,
+    "slots": 8,
+    "deposits": 16,
+    "refresh": 16,
+    "decisions": 2,
+    "key_depth": 7,
+    "slot_depth": 3,
+    "note_depth": 32,
+    "forced": 19,
+    "exit_notes": 8
+  },
+  "policy": {
+    "fee_min_bps": 800,
+    "fee_max_bps": 2000,
+    "payback_bps": 2000,
+    "no_round_days": 800,
+    "release_days": 0,
+    "closing_days": 30
+  },
+  "asset": {
+    "decimals": 6,
+    "min_deposit": "100000",
+    "min_order": "1000"
+  },
+  "quorum": {
+    "replicas": 3,
+    "required": 2,
+    "operators": 3,
+    "promises": 3,
+    "confirmations": 2
+  },
+  "clocks": {
+    "daily": {
+      "day": 86400,
+      "admission_end": 72000,
+      "lock": 75600,
+      "lock_end": 77400,
+      "challenge_end": 79200,
+      "seal_end": 82800,
+      "grace": 172800,
+      "key_overlap": 3600
+    },
+    "short": {
+      "day": 10800,
+      "admission_end": 3600,
+      "lock": 3600,
+      "lock_end": 3900,
+      "challenge_end": 4200,
+      "seal_end": 10200,
+      "grace": 21600,
+      "key_overlap": 1800
+    }
+  },
+  "relations": {
+    "1": {
+      "name": "seal",
+      "circuit": "close"
+    },
+    "2": {
+      "name": "missed",
+      "circuit": "close"
+    },
+    "3": {
+      "name": "collect",
+      "circuit": "collect"
+    },
+    "4": {
+      "name": "exit",
+      "circuit": "exit"
+    },
+    "5": {
+      "name": "challenge",
+      "circuit": "challenge"
+    },
+    "6": {
+      "name": "keys",
+      "circuit": "keys"
+    },
+    "7": {
+      "name": "late_award",
+      "circuit": "award"
+    },
+    "8": {
+      "name": "late_correction",
+      "circuit": "award"
+    }
+  },
+  "tags": {
+    "H": [
+      "CTX",
+      "KEY",
+      "LEDGER",
+      "REST",
+      "BATCH",
+      "ENTRY",
+      "STATEMENT",
+      "EXIT-BATCH",
+      "RULES",
+      "DEPOSITS",
+      "REFRESH",
+      "FORCED",
+      "DECISIONS",
+      "MARKERS"
+    ],
+    "W": [
+      "SUBJECT",
+      "RECOVERY",
+      "RECORD",
+      "ACCOUNT",
+      "GRANT",
+      "TICKET",
+      "BALANCE",
+      "DUMMY",
+      "MARK",
+      "MARK-ACCOUNT",
+      "FILLER",
+      "CREDIT",
+      "SCORES",
+      "ORDER",
+      "SLOT",
+      "EMPTY",
+      "SNAPSHOT",
+      "SALT",
+      "PROMISE",
+      "EXIT",
+      "BULLETIN",
+      "ENVELOPE",
+      "SALT-REST"
+    ]
+  },
+  "rules_order": [
+    "capacity.members",
+    "capacity.nodes",
+    "capacity.slots",
+    "capacity.deposits",
+    "capacity.refresh",
+    "capacity.forced",
+    "capacity.decisions",
+    "capacity.exit_notes",
+    "capacity.key_depth",
+    "capacity.slot_depth",
+    "capacity.note_depth",
+    "policy.fee_min_bps",
+    "policy.fee_max_bps",
+    "policy.payback_bps",
+    "policy.no_round_days",
+    "policy.release_days",
+    "policy.closing_days",
+    "asset.decimals",
+    "asset.min_deposit",
+    "asset.min_order",
+    "quorum.replicas",
+    "quorum.required",
+    "quorum.operators",
+    "quorum.promises",
+    "quorum.confirmations",
+    "clock.day",
+    "clock.admission_end",
+    "clock.lock",
+    "clock.lock_end",
+    "clock.challenge_end",
+    "clock.seal_end",
+    "clock.grace",
+    "clock.key_overlap"
+  ]
+}
