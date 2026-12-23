@@ -2,6 +2,7 @@
 //! bulletin under its root, so nobody has to trust the folder.
 use crate::files;
 use anyhow::{bail, ensure, Context, Result};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use vault_model::encoding::{depth, root};
 use vault_model::field::Fr;
@@ -38,10 +39,19 @@ impl Archive {
             faults.join("\n")
         )
     }
+    /// The leaves of a day's slots, which have this root.
+    pub fn slots(&self, day: u64, locked: Fr) -> Result<Vec<Fr>> {
+        let read = |folder: &PathBuf| files::read::<Value>(&slots(folder, day)).ok()?;
+        let leaves = self.0.iter().filter_map(read);
+        let mut leaves = leaves.filter_map(|v| Vec::<Fr>::read(&v));
+        let found = leaves.find(|l| !l.is_empty() && root(l, depth(l.len())) == locked);
+        found.with_context(|| format!("no archive folder holds the locked slots of day {day}"))
+    }
 }
 
-/// Keeps a bulletin and says whether it is new. A replica refuses a second one with the same attempt value,
-/// because two records would then share a keystream.
+/// Keeps a bulletin and says whether it is new. A replica refuses a second one
+/// with the same attempt value, because two records would then share a
+/// keystream.
 pub fn keep(folder: &Path, new: &Bulletin) -> Result<bool> {
     let root = new.hash();
     let attempt = folder.join(format!("attempts/{}.json", new.attempt));
@@ -59,11 +69,11 @@ pub fn keep(folder: &Path, new: &Bulletin) -> Result<bool> {
     Ok(missing)
 }
 
+fn slots(folder: &Path, day: u64) -> PathBuf {
+    folder.join(format!("slots/{day}.json"))
+}
 /// Keeps the leaves of a day's slots, so members can check theirs.
 pub fn keep_slots(folder: &Path, day: u64, leaves: &[Fr]) -> Result<Fr> {
-    files::write(
-        &folder.join(format!("slots/{day}.json")),
-        &leaves.to_vec().write(),
-    )?;
+    files::write(&slots(folder, day), &leaves.to_vec().write())?;
     Ok(root(leaves, depth(leaves.len())))
 }

@@ -1,9 +1,9 @@
 //! The member tool's commands.
-use crate::actions::{enrol, Intent, Proved};
+use crate::actions::{contest, enrol, Intent, Proved};
 use crate::archive::Archive;
 use crate::chain::{Key, Receipt};
 use crate::files;
-use crate::intake::{Desk, Reply, Request};
+use crate::intake::{Desk, Promised, Reply, Request};
 use crate::member::{random, Backup, Place};
 use crate::prover::Prover;
 use crate::wallet::Wallet;
@@ -27,7 +27,8 @@ order FILE ORDER           show what an order costs and gives, and write it sign
     seed NODE AMOUNT | enter NODE AMOUNT | redeem NODE AMOUNT | transfer NODE AMOUNT MEMBER
     claim POSITION AMOUNT | withdraw AMOUNT ADDRESS
 sign FILE                  agree to another member's seed or transfer
-send FILE                  hand an order to the operators
+send FILE                  hand an order to the operators and keep their promises in FILE.promised
+contest FILE.promised      cancel a locked day that leaves out a promised order
 collect                    pay every ticket to its address
 rewards ADDRESS            pay out all vested rewards directly
 forced-exit ADDRESS        ask for the whole account through the public queue
@@ -95,8 +96,10 @@ impl Tool {
         Wallet::open(&self.backup()?, &self.archive)
     }
     fn prover(&self, wallet: &Wallet) -> Result<Prover> {
-        let folder = self.circuits.clone().context("--circuits is missing")?;
-        Ok(Prover::new(folder, &wallet.profile.settings))
+        Ok(Prover::new(self.circuits()?, &wallet.profile.settings))
+    }
+    fn circuits(&self) -> Result<PathBuf> {
+        self.circuits.clone().context("--circuits is missing")
     }
     fn desk(&self) -> Result<Desk> {
         Ok(Desk(self.intake.clone().context("--intake is missing")?))
@@ -128,9 +131,9 @@ impl Tool {
             ["enrol"] => {
                 let backup = self.backup()?;
                 let settings = backup.place.chain()?.profile()?.settings;
-                let circuits = self.circuits.clone().context("--circuits is missing")?;
-                let (request, _) = enrol(&backup, &Prover::new(circuits, &settings))?;
+                let (request, _) = enrol(&backup, &Prover::new(self.circuits()?, &settings))?;
                 self.hand_in(&request)?;
+                println!("enrolled");
             }
             ["change-keys"] => {
                 let wallet = self.wallet()?;
@@ -151,7 +154,28 @@ impl Tool {
                 self.wallet()?.agree(&mut placed)?;
                 files::write(Path::new(file), &placed)?;
             }
-            ["send", file] => self.hand_in(&Request::Order(Box::new(order(file)?)))?,
+            ["send", file] => {
+                let placed = order(file)?;
+                let reply = self.hand_in(&Request::Order(Box::new(placed.clone())))?;
+                let chain = self.backup()?.place.chain()?;
+                let keys = chain.promise_keys()?;
+                let promised = Promised::new(placed, reply, &chain.public()?, &keys)?;
+                let kept = format!("{file}.promised");
+                files::write(Path::new(&kept), &promised)?;
+                println!(
+                    "in slot {} of day {}. Keep {kept} until that day is closed.",
+                    promised.slot, promised.day
+                );
+            }
+            ["contest", file] => {
+                let promised: Option<Promised> = files::read(Path::new(file))?;
+                let promised = promised.with_context(|| format!("no file {file}"))?;
+                let backup = self.backup()?;
+                let settings = backup.place.chain()?.profile()?.settings;
+                let prover = Prover::new(self.circuits()?, &settings);
+                let done = contest(&backup, &self.archive, &promised, &prover)?;
+                paid("the day is cancelled", &done);
+            }
             ["collect"] => {
                 let wallet = self.wallet()?;
                 let prover = self.prover(&wallet)?;
@@ -184,24 +208,13 @@ impl Tool {
     }
 
     /// Sends a request and waits for the operators.
-    fn hand_in(&self, request: &Request) -> Result<()> {
+    fn hand_in(&self, request: &Request) -> Result<Reply> {
         let desk = self.desk()?;
         let id = desk.send(request)?;
         for _ in 0..600 {
             match desk.answer(&id)? {
                 Some(Reply::Refused(reason)) => bail!("refused: {reason}"),
-                Some(Reply::Done) => {
-                    println!("done");
-                    return Ok(());
-                }
-                Some(reply) => {
-                    let chain = self.backup()?.place.chain()?;
-                    let (ctx, day) = (chain.profile()?.ctx, chain.status()?.day);
-                    let keys = chain.promise_keys()?;
-                    ensure!(reply.promised(ctx, day, &keys), "a promise is missing");
-                    println!("in a slot of day {day}, promised by every operator");
-                    return Ok(());
-                }
+                Some(reply) => return Ok(reply),
                 None => std::thread::sleep(Duration::from_secs(1)),
             }
         }

@@ -2,13 +2,13 @@ use std::fs;
 use std::path::PathBuf;
 use vault_kit::archive::{keep, Archive};
 use vault_kit::chain::Key;
-use vault_kit::intake::{Desk, Reply, Request};
+use vault_kit::intake::{Desk, Promised, Reply, Request};
 use vault_kit::member::{Backup, Place};
 use vault_model::encoding::{promise, Settings};
-use vault_model::field::fr;
+use vault_model::field::{fr, small};
 use vault_model::jubjub;
-use vault_model::story::World;
-use vault_model::vault::{Draw, Today};
+use vault_model::story::{Ask, World};
+use vault_model::vault::{Draw, Placed, Today};
 
 /// A folder that goes away with this value.
 struct Scratch(PathBuf);
@@ -82,11 +82,39 @@ fn a_request_is_answered_once() {
 }
 
 #[test]
-fn a_promise_needs_every_operator() {
-    let (ctx, leaf, mut draw) = (fr(1u64), fr(2u64), Draw::new("operators"));
+fn an_unreadable_request_does_not_hide_the_others() {
+    let scratch = Scratch::new("unreadable");
+    let desk = Desk(scratch.0.clone());
+    let good = Request::Deposit {
+        member: 1,
+        salt: fr(1u64),
+    };
+    let good = desk.send(&good).unwrap();
+    let bad = "ab".repeat(32);
+    let folder = scratch.0.join("requests");
+    fs::write(folder.join(format!("{bad}.json")), "{").unwrap();
+    fs::write(folder.join("x.json"), "{}").unwrap();
+    let mut waiting = desk.waiting().unwrap();
+    waiting.sort_by_key(|w| w.1.is_none());
+    let waiting: Vec<_> = waiting.iter().map(|w| (&w.0, w.1.is_some())).collect();
+    assert_eq!(waiting, [(&good, true), (&bad, false)]);
+    desk.settle(&bad, &Reply::Refused("unreadable".into()))
+        .unwrap();
+    assert_eq!(desk.waiting().unwrap().len(), 1);
+}
+
+#[test]
+fn a_promise_needs_every_operator_and_this_order() {
+    let mut draw = Draw::new("operators");
     let secrets = [(); 3].map(|_| draw.scalar());
     let keys: Vec<_> = secrets.iter().map(jubjub::public).collect();
-    let message = promise(ctx, 9, 1, leaf).hash();
+    let mut world = World::new(&Settings::compact(), 1);
+    let order = |world: &mut World| world.place(Ask::default()).unwrap();
+    let (placed, other) = (order(&mut world), order(&mut world));
+    let public = &world.vault.public;
+    let leaf = placed.leaf(public.ctx, public.shape.nodes);
+    let day = small(placed.order.day).unwrap();
+    let message = promise(public.ctx, day, 1, leaf).hash();
     let reply = |count: usize| Reply::Slot {
         slot: 1,
         leaf,
@@ -95,10 +123,11 @@ fn a_promise_needs_every_operator() {
             .map(|s| jubjub::sign(s, message))
             .collect(),
     };
-    assert!(reply(3).promised(ctx, 9, &keys));
-    assert!(!reply(2).promised(ctx, 9, &keys));
-    assert!(!reply(3).promised(ctx, 10, &keys));
-    assert!(!Reply::Done.promised(ctx, 9, &keys));
+    let promised = |placed: &Placed, reply| Promised::new(placed.clone(), reply, public, &keys);
+    assert_eq!(promised(&placed, reply(3)).unwrap().slot, 1);
+    assert!(promised(&placed, reply(2)).is_err());
+    assert!(promised(&other, reply(3)).is_err());
+    assert!(promised(&placed, Reply::Done).is_err());
 }
 
 #[test]

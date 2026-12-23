@@ -2,7 +2,7 @@
 //! archive, and nothing that only the operators hold.
 use crate::encoding::*;
 use crate::field::{ascii, big, fr, Fr, Result};
-use crate::jubjub::{self, Signature};
+use crate::jubjub::{self, Point, Signature};
 use crate::poseidon::pair;
 use crate::rules::{take, Account, Right, Shape};
 use crate::text::Text;
@@ -390,6 +390,28 @@ impl Public {
         })
     }
 
+    /// The input of the `challenge` circuit: every operator promised `leaf` for a
+    /// slot, and `inbox` is what the locked slots hold.
+    pub fn challenge_witness(
+        &self,
+        day: u64,
+        inbox: &[Fr],
+        (slot, leaf): (usize, Fr),
+        promises: &[Signature],
+        operators: [Point; 3],
+    ) -> Value {
+        let depth = depth(inbox.len());
+        let root = root(inbox, depth);
+        let statement = challenge(self.ctx, day, root, operators).hash();
+        let signatures: Vec<_> = promises.iter().map(|s| vec![s.r.0, s.r.1, s.s]).collect();
+        let keys: Vec<_> = operators.iter().map(|k| vec![k.0, k.1]).collect();
+        json!({
+            "statement": statement.write(), "context": self.ctx.write(), "day": day.to_string(),
+            "inbox": root.write(), "keys": keys.write(), "slot": slot.to_string(),
+            "promised": leaf.write(), "locked": inbox[slot].write(),
+            "siblings": path(inbox, depth, slot).write(), "signatures": signatures.write(),
+        })
+    }
     /// The input of the `keys` circuit. `old` holds the keys being replaced.
     pub fn keys_witness(&self, index: usize, new: &Member, old: Option<&Member>) -> Value {
         let leaf = new.leaf();

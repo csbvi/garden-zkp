@@ -61,14 +61,8 @@ impl Wallet {
     pub fn open(backup: &Backup, archive: &Archive) -> Result<Self> {
         let chain = backup.place.chain()?;
         let (profile, status, now) = (chain.profile()?, chain.status()?, chain.now()?);
-        let settings = profile.settings.clone();
-        let first = chain.first_day(settings.get("clock.day"))?;
-        let (address, asset) = (
-            crate::felts::fr(chain.vault),
-            crate::felts::fr(profile.token),
-        );
-        let public = Public::new(settings, chain.id(), address, asset);
-        ensure!(public.ctx == profile.ctx, "the vault has another context");
+        let first = chain.first_day(profile.settings.get("clock.day"))?;
+        let public = chain.public()?;
         let mut wallet = Self {
             catalogs: Catalogs::new(public.shape, first),
             backup: backup.clone(),

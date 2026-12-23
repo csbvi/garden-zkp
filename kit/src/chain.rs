@@ -23,10 +23,28 @@ use std::time::Duration;
 use tokio::runtime::{Builder, Runtime};
 use vault_model::field::Fr;
 use vault_model::jubjub::Point;
+use vault_model::leaving::Public;
 
 use crate::felts::{fr, Args, Reader};
 use crate::protocol::{Custody, Event, Profile, Status};
 
+/// Limits a transaction to a tenth more than its simulation used.
+macro_rules! bounded {
+    ($transaction:expr, $fee:expr) => {{
+        let (fee, more) = ($fee, |n: u64| n + n / 10);
+        $transaction
+            .l2_gas(more(fee.l2_gas_consumed))
+            .l2_gas_price(fee.l2_gas_price * 2)
+            .l1_data_gas(more(fee.l1_data_gas_consumed))
+            .l1_data_gas_price(fee.l1_data_gas_price * 2)
+            .l1_gas(more(fee.l1_gas_consumed))
+            .l1_gas_price(fee.l1_gas_price * 2)
+            .tip(0)
+    }};
+}
+
+/// The most L2 gas the network allows in one transaction.
+const MOST_GAS: u64 = 1_110_000_000;
 /// The network charges older account classes more, and a full close would then
 /// not fit in a transaction.
 const OLDEST_CLASS: (u64, u64) = (1, 7);
@@ -156,6 +174,17 @@ impl Chain {
     pub fn profile(&self) -> Result<Profile> {
         Profile::read(&mut self.view("profile", Args::new())?)
     }
+    /// What every proof for this vault starts from.
+    pub fn public(&self) -> Result<Public> {
+        let Profile {
+            settings,
+            ctx,
+            token,
+        } = self.profile()?;
+        let public = Public::new(settings, self.id(), fr(self.vault), fr(token));
+        ensure!(public.ctx == ctx, "the vault has another context");
+        Ok(public)
+    }
     /// The keys with which the operators promise a slot.
     pub fn promise_keys(&self) -> Result<Vec<Point>> {
         let seat = |slot: u64| {
@@ -260,8 +289,8 @@ impl Chain {
     ) -> Result<Receipt> {
         self.check_class(who)?;
         let account = self.account(who);
-        let execution = account.execute_v3(calls);
-        let seen = self.wait(execution.simulate(false, true));
+        let widest = account.execute_v3(calls.clone()).l2_gas(MOST_GAS);
+        let seen = self.wait(widest.simulate(false, true));
         let seen = seen.map_err(readable)?;
         if let TransactionTrace::Invoke(trace) = &seen.transaction_trace {
             if let ExecuteInvocation::Reverted(why) = &trace.execute_invocation {
@@ -270,17 +299,7 @@ impl Chain {
         }
         let fee = seen.fee_estimation;
         let nonce = nonce.map_or_else(|| self.wait(account.get_nonce()), Ok)?;
-        // A tenth more than the simulation used.
-        let more = |n: u64| n + n / 10;
-        let prepared = execution
-            .nonce(nonce)
-            .l2_gas(more(fee.l2_gas_consumed))
-            .l2_gas_price(fee.l2_gas_price * 2)
-            .l1_data_gas(more(fee.l1_data_gas_consumed))
-            .l1_data_gas_price(fee.l1_data_gas_price * 2)
-            .l1_gas(more(fee.l1_gas_consumed))
-            .l1_gas_price(fee.l1_gas_price * 2)
-            .tip(0)
+        let prepared = bounded!(account.execute_v3(calls).nonce(nonce), fee)
             .prepared()
             .map_err(|_| anyhow!("incomplete transaction"))?;
         let hash = prepared.transaction_hash(false);
@@ -334,7 +353,11 @@ impl Chain {
             return Ok(hash);
         }
         let account = self.account(who);
-        let declaration = account.declare_v3(Arc::new(class.flatten()?), casm.class_hash()?);
+        let (class, compiled) = (Arc::new(class.flatten()?), casm.class_hash()?);
+        let declaration = || account.declare_v3(class.clone(), compiled);
+        let widest = declaration().l2_gas(MOST_GAS);
+        let seen = self.wait(widest.simulate(false, true)).map_err(readable)?;
+        let declaration = bounded!(declaration(), seen.fee_estimation);
         let sent = self.wait(declaration.send()).map_err(readable)?;
         self.settled(sent.transaction_hash)?;
         Ok(hash)

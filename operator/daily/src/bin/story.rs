@@ -5,16 +5,17 @@ use daily::journal::Stopped;
 use daily::network::Network;
 use daily::office::{Scores, Terms};
 use daily::program::{Did, Next, Program};
+use serde_json::Value;
 use starknet_rust::core::types::{Call, Felt};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use vault_kit::actions::{collect_args, enrol, Intent, Proved};
+use vault_kit::actions::{challenge, collect_args, contest, enrol, Intent, Proved};
 use vault_kit::archive::Archive;
 use vault_kit::chain::{call, Gas, Key, Refused};
 use vault_kit::felts::{felt, Args};
 use vault_kit::files;
-use vault_kit::intake::Reply;
+use vault_kit::intake::{Promised, Reply, Request};
 use vault_kit::member::{random, Backup};
 use vault_kit::protocol::Custody;
 use vault_kit::wallet::Wallet;
@@ -39,6 +40,8 @@ struct Story {
     backups: Vec<Backup>,
     /// Stop the program at every lasting change and start it again.
     interrupted: bool,
+    /// Requests that the program has not answered yet, with their orders.
+    asked: Vec<(String, Option<Placed>)>,
 }
 
 fn line(what: &str, gas: Option<Gas>, seconds: Option<f64>) {
@@ -83,6 +86,7 @@ impl Story {
             network,
             backups,
             interrupted: false,
+            asked: vec![],
         })
     }
 
@@ -116,9 +120,25 @@ impl Story {
     fn move_to(&self, day: u64, hour: u64) -> Result<()> {
         self.network.move_to(day * 24 * HOUR + hour * HOUR)
     }
+    /// Runs and checks that every request got what it asked for.
+    fn answer(&mut self) -> Result<Vec<Promised>> {
+        self.run()?;
+        let public = &self.program.state.vault.public;
+        let keys = self.program.chain.promise_keys()?;
+        let mut promises = vec![];
+        for (id, placed) in std::mem::take(&mut self.asked) {
+            let reply = self.program.desk.answer(&id)?.context("no answer")?;
+            match placed {
+                Some(placed) => promises.push(Promised::new(placed, reply, public, &keys)?),
+                None => ensure!(matches!(reply, Reply::Done), "{reply:?}"),
+            }
+        }
+        Ok(promises)
+    }
     /// Runs until the open day is closed.
     fn close(&mut self) -> Result<()> {
         let day = self.day()?;
+        self.answer()?;
         loop {
             let until = self.run()?;
             if self.day()? > day {
@@ -155,10 +175,6 @@ impl Story {
         line(&what, Some(paid.receipt.gas), Some(paid.seconds));
         self.check()
     }
-    fn answered(&mut self, id: &str) -> Result<Reply> {
-        self.run()?;
-        self.program.desk.answer(id)?.context("no answer")
-    }
     fn enrol(&mut self, member: usize) -> Result<()> {
         let (request, seconds) = enrol(&self.backups[member], &self.program.prover)?;
         line(
@@ -166,9 +182,8 @@ impl Story {
             None,
             Some(seconds),
         );
-        let id = self.program.desk.send(&request)?;
-        let reply = self.answered(&id)?;
-        ensure!(matches!(reply, Reply::Done), "{reply:?}");
+        self.asked.push((self.program.desk.send(&request)?, None));
+        self.answer()?;
         self.check()
     }
     fn deposit(&mut self, member: usize, amount: u64) -> Result<()> {
@@ -181,12 +196,9 @@ impl Story {
         self.check()
     }
     fn send(&mut self, placed: Placed) -> Result<()> {
-        let request = vault_kit::intake::Request::Order(Box::new(placed));
+        let request = Request::Order(Box::new(placed.clone()));
         let id = self.program.desk.send(&request)?;
-        let reply = self.answered(&id)?;
-        let ctx = self.program.state.vault.ctx;
-        let keys = self.program.chain.promise_keys()?;
-        ensure!(reply.promised(ctx, self.day()?, &keys), "{reply:?}");
+        self.asked.push((id, Some(placed)));
         Ok(())
     }
     fn order(&mut self, member: usize, intent: Intent) -> Result<()> {
@@ -274,7 +286,7 @@ impl Story {
             fee: 2_000,
         };
         self.program.office.publish(first + 1, &[round])?;
-        self.close()?;
+        self.twice(Self::close)?;
 
         self.morning()?;
         self.enrol(BACKER)?;
@@ -313,7 +325,7 @@ impl Story {
         let fees = wallet.open_notes().next().context("no share of a fee")?;
         let (position, (amount, _)) = (fees.position, wallet.available(fees));
         self.order(SEEDER, Intent::Claim { position, amount })?;
-        self.close_twice()?;
+        self.twice(Self::close)?;
         self.accepted(SEEDER)?;
         let paid = self.collect(SEEDER, true)?;
 
@@ -323,10 +335,24 @@ impl Story {
         let amount = 100_000;
         self.order(BACKER, Intent::Redeem { node, amount })?;
         let before = self.wallet(BACKER)?.holding.context("account")?.account;
-        self.move_to(day, 22)?;
-        self.close()?;
+        self.twice(|s| {
+            s.answer()?;
+            s.move_to(day, 22)?;
+            s.close()
+        })?;
         let after = self.wallet(BACKER)?.holding.context("account")?.account;
         ensure!(before == after, "a missed day carried out an order");
+
+        // The operators leave a promised order out of the day.
+        self.morning()?;
+        self.order(BACKER, Intent::Redeem { node, amount })?;
+        self.order(SEEDER, Intent::Redeem { node, amount })?;
+        let before = self.balances()?;
+        self.twice(Self::contested)?;
+        ensure!(
+            before == self.balances()?,
+            "a cancelled day changed a balance"
+        );
 
         self.morning()?;
         let wallet = self.wallet(BACKER)?;
@@ -339,13 +365,13 @@ impl Story {
         self.paid("the worker asks for a forced exit", &asked)?;
         self.rewards(OWNER)?;
         self.score(first + 2, [0, 0, 1, 0], Some(500_000))?;
-        self.close()?;
+        self.twice(Self::close)?;
         // Enough is waiting for the worker to pay an old ticket twice.
         self.refused("a repeated collection", SEEDER, paid, "spent")?;
         self.collect(WORKER, false)?;
 
-        self.morning()?;
-        self.program.office.fund(first + 7, 2_000_000)?;
+        let day = self.morning()?;
+        self.program.office.fund(day, 2_000_000)?;
         self.order(BACKER, Intent::Redeem { node, amount })?;
         self.close()?;
         self.accepted(BACKER)?;
@@ -354,15 +380,16 @@ impl Story {
         let last = self.morning()?;
         self.deposit(SEEDER, 200_000)?;
         self.program.office.fund(last, 1_000_000)?;
-        self.run()?;
+        self.answer()?;
         self.network
             .move_to(self.program.chain.status()?.deadline)?;
         println!("-- the operators missed the deadline");
         self.score(first + 3, [0, 1, 1, 2], None)?;
         self.score(last, [1, 1, 1, 1], None)?;
-        self.interrupted = true;
-        self.run()?;
-        self.check()?;
+        self.twice(|s| {
+            s.run()?;
+            s.check()
+        })?;
         self.leave()?;
         self.network
             .move_to(self.program.chain.now()? + 802 * 24 * HOUR)?;
@@ -371,9 +398,9 @@ impl Story {
         self.settle_up()
     }
 
-    /// Closes a day, goes back to its start, and closes it again with a stop at
-    /// every lasting change. Both must end the same.
-    fn close_twice(&mut self) -> Result<()> {
+    /// Does something, goes back, and does it again with a stop at every lasting
+    /// change. Both must end the same.
+    fn twice(&mut self, act: impl Fn(&mut Self) -> Result<()>) -> Result<()> {
         let saved = self.folder.with_extension("saved");
         let copy = |from: &Path, to: &Path| {
             let _ = fs::remove_dir_all(to);
@@ -382,20 +409,53 @@ impl Story {
             anyhow::Ok(())
         };
         copy(&self.folder, &saved)?;
-        let chain = self.network.save()?;
-        self.close()?;
+        let (chain, asked) = (self.network.save()?, self.asked.clone());
+        act(self)?;
         let once = self.result()?;
         self.network.load(&chain)?;
         copy(&saved, &self.folder)?;
-        self.program = Program::open(&self.folder)?;
-        println!("-- the same day again, stopped at every step");
+        (self.program, self.asked) = (Program::open(&self.folder)?, asked);
+        println!("-- the same again, stopped at every step");
         self.interrupted = true;
-        self.close()?;
+        act(self)?;
         self.interrupted = false;
-        ensure!(once == self.result()?, "a stop changed the day");
+        ensure!(once == self.result()?, "a stop changed the result");
         fs::remove_dir_all(saved)?;
         Ok(())
     }
+
+    /// The first of two promised orders is locked and the second is not. Its
+    /// member contests the day.
+    fn contested(&mut self) -> Result<()> {
+        let day = self.day()?;
+        let promises = self.answer()?;
+        let [held, omitted] = &promises[..] else {
+            bail!("two promises");
+        };
+        // What dishonest operators would do.
+        let slots = format!("days/{day}/slots");
+        let taken: Option<Vec<Value>> = self.program.journal.read(&slots)?;
+        let taken = &taken.context("slots")?[..1];
+        self.program.journal.write(&slots, &taken)?;
+        self.move_to(day, 21)?;
+        self.run()?;
+
+        let archive = Archive(self.program.replicas.clone());
+        let (chain, prover) = (&self.program.chain, &self.program.prover);
+        let inbox = archive.slots(day, chain.status()?.inbox)?;
+        let proof = prover.prove("challenge", &challenge(chain, &inbox, held)?);
+        ensure!(proof.is_err(), "a locked order was contested");
+        println!("contesting the order that is locked cannot be proved");
+        let done = contest(&self.backups[SEEDER], &archive, omitted, prover)?;
+        self.paid("member 1 contests the day", &done)?;
+        ensure!(self.program.chain.status()?.cancelled, "not cancelled");
+        self.close()
+    }
+    fn balances(&self) -> Result<impl PartialEq> {
+        let accounts = self.program.state.vault.book.accounts.clone();
+        Ok((accounts, self.program.chain.custody()?.total))
+    }
+
     /// Everything a day decides, and the replicas' files.
     fn result(&self) -> Result<impl PartialEq> {
         let (vault, chain) = (&self.program.state.vault, &self.program.chain);

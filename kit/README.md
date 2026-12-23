@@ -34,6 +34,14 @@ kit send order.json --backup me.json --intake RUN/intake
 
 Orders count for one day. An order that misses the day's lock expires, and nothing is charged.
 
+`send` keeps the operators' signed promises in `order.json.promised`. If they lock the day without that order, cancel the day with
+
+```sh
+kit contest order.json.promised --backup me.json --archive RUN/replica-0 --circuits BUILT
+```
+
+This works until the challenge window ends, one hour after the scheduled lock. Nobody's order counts on a cancelled day, and nothing is charged. An order that is in the locked slots cannot be contested.
+
 ## The backup
 
 The backup file holds one seed, the account and where the vault is. Every other secret follows from the seed, also after a key change. **Whoever has the file has the money, and nobody can replace it.**
@@ -55,7 +63,7 @@ To read a balance or leave, the tool needs the backup, a Starknet node and one r
 | File | Does |
 | --- | --- |
 | `wallet.rs` | Rebuilds what the member has from the backup, the chain and an archive |
-| `actions.rs` | Quotes, orders, deposits, exits |
+| `actions.rs` | Quotes, orders, deposits, contests, exits |
 | `member.rs` | The backup and the keys of each epoch |
 | `archive.rs`, `intake.rs`, `chain.rs`, `prover.rs` | The replicas, the operators, the network and the prover |
 | `protocol.rs`, `felts.rs`, `catalog.rs` | The vault's types, their encoding and each day's terms |

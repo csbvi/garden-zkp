@@ -1,13 +1,15 @@
 //! What a member does. Everything here is proved on the member's own computer
 //! and sent from the member's own account.
-use crate::chain::{call, Key, Receipt};
-use crate::felts::{felt, fr as address, Args};
-use crate::intake::{Desk, Request};
+use crate::archive::Archive;
+use crate::chain::{call, Chain, Key, Receipt};
+use crate::felts::{felt, Args};
+use crate::intake::{Desk, Promised, Request};
 use crate::member::{random, Backup};
 use crate::protocol::{exit_args, keys_args};
 use crate::prover::{Proof, Prover};
 use crate::wallet::{Own, Wallet};
 use anyhow::{bail, ensure, Context, Error, Result};
+use serde_json::Value;
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 use vault_model::encoding::{credit, usable, Entry};
@@ -94,18 +96,57 @@ pub struct Departure {
 /// The proof of a new member. The catalog role submits it.
 pub fn enrol(backup: &Backup, prover: &Prover) -> Result<(Request, f64)> {
     let chain = backup.place.chain()?;
-    let profile = chain.profile()?;
     let index = chain.view("members", Args::new())?.number()? as usize;
     let member = backup.member(index, 1);
-    let (vault, token) = (address(chain.vault), address(profile.token));
-    let public =
-        vault_model::leaving::Public::new(profile.settings.clone(), chain.id(), vault, token);
-    let proof = prover.prove("keys", &public.keys_witness(index, &member, None))?;
+    let witness = chain.public()?.keys_witness(index, &member, None);
+    let proof = prover.prove("keys", &witness)?;
     let request = Request::Enrol {
         keys: member.leaf(),
         proof: proof.words,
     };
     Ok((request, proof.seconds))
+}
+
+/// Proves that the locked day leaves out a promised order. The vault then
+/// cancels the day.
+pub fn contest(
+    backup: &Backup,
+    archive: &Archive,
+    promised: &Promised,
+    prover: &Prover,
+) -> Result<Proved> {
+    let chain = backup.place.chain()?;
+    let status = chain.status()?;
+    ensure!(
+        status.day == promised.day && status.inbox != fr(0u64),
+        "day {} is not locked now",
+        promised.day
+    );
+    let inbox = archive.slots(promised.day, status.inbox)?;
+    let slot = promised.slot as usize;
+    ensure!(
+        inbox.get(slot).context("no such slot")? != &promised.leaf,
+        "the locked day holds this order"
+    );
+    let proof = prover.prove("challenge", &challenge(&chain, &inbox, promised)?)?;
+    let calls = vec![call(
+        chain.vault,
+        "challenge",
+        Args::new().felts(&proof.words),
+    )];
+    Ok(Proved {
+        receipt: chain.submit(&backup.account, calls)?,
+        amount: 0,
+        seconds: proof.seconds,
+    })
+}
+/// The input of the proof that `inbox` leaves out a promised order.
+pub fn challenge(chain: &Chain, inbox: &[Fr], promised: &Promised) -> Result<Value> {
+    let keys = chain.promise_keys()?.try_into();
+    let keys = keys.map_err(|_| Error::msg("not three operators"))?;
+    let slot = (promised.slot as usize, promised.leaf);
+    let public = chain.public()?;
+    Ok(public.challenge_witness(promised.day, inbox, slot, &promised.promises, keys))
 }
 
 impl Wallet {

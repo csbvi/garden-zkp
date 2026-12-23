@@ -25,9 +25,9 @@ bash operator/daily/story.sh BUILT
 
 `BUILT` is a folder outside the repository. The first build makes the proving keys and takes several minutes. The story starts its own network, on port 5077, and prints one line per step with the gas and the proving time. The [workflow](../../.github/workflows/program.yml) does the same on GitHub.
 
-The story covers an empty vault, enrolment, deposits, funding, a seed, an entry, a transfer, a redemption, late scores, a claim, a withdrawal, a missed day, a key change, a forced exit, a correction, a freeze, late awards and everyone's exit. After each step the vault's roots, totals and token balance must equal the model's. At the end every unit is counted. It also checks that
+The story covers an empty vault, enrolment, deposits, funding, a seed, an entry, a transfer, a redemption, late scores, a claim, a withdrawal, a missed day, a day that a member contests, a key change, a forced exit, a correction, a freeze, late awards and everyone's exit. After each step the vault's roots, totals and token balance must equal the model's. At the end every unit is counted. It also checks that
 
-- a day that is stopped at every lasting change ends like one that is not
+- the first day, a day with a claim, a withdrawal and late scores, a missed day, a contested day, a day with a forced exit and a correction, and the late awards end the same when the program is stopped at every lasting change
 - a wrong proof, another amount, another destination and a repeated collection are refused
 - members leave with their backup and one good replica, and hear plainly when no replica is left
 
@@ -70,9 +70,10 @@ Owners, seeders and points go by member position, counted from 0.
 - **State.** `state.rs` applies the vault's events to the model, with the inputs of each close from the journal. After new events it compares every root and total with the vault.
 - **Same work, same result.** All random values follow from one secret and a name. A close that is computed again after a stop gives the same bulletin. A replica refuses a second bulletin with the same attempt value.
 - **One transaction, once.** `journal.rs` stores the hash before sending. After a stop it looks for that transaction, and sends again only with the same nonce, so at most one can happen.
-- **Missed days.** A day that was not locked or sealed in time is closed without orders once it is over.
+- **Missed days.** A day that was not locked or sealed in time, or that a member contested, is closed without orders once it is over.
+- **Bad requests.** A request that cannot be read, or an order that no close could open, is refused before it takes a slot. The model decides which orders fit, in `Vault::admits`. Orders from anyone but an active member with the current keys are refused too.
 
-Every transaction is simulated first. The program refuses to send from an account class older than Sierra 1.7.0. The local accounts use the published OpenZeppelin account in `account/`.
+Every transaction is simulated first. The network charges gas like a public one, for which `network.rs` corrects how it reads the version of a class. The program refuses to send from an account class older than Sierra 1.7.0. The local accounts use the published OpenZeppelin account in `account/`.
 
 | File | Does | Later |
 | --- | --- | --- |

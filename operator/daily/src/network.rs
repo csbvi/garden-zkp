@@ -17,7 +17,6 @@ use vault_kit::files;
 use vault_kit::member::Place;
 use vault_kit::prover::Prover;
 use vault_model::encoding::Settings;
-
 use vault_model::jubjub;
 use vault_model::vault::Draw;
 
@@ -47,6 +46,21 @@ pub struct Network {
 /// The key with which an operator promises a slot. Synthetic, like every key here.
 pub fn promise_key(operator: usize) -> num_bigint::BigUint {
     Draw::new(&format!("operator {operator}")).scalar()
+}
+
+/// A built class for the local network. It takes the Sierra version from
+/// `contract_class_version`, where every class has 0.1.0, and would then count
+/// old Cairo steps instead of the gas of a public network.
+fn sierra(path: &Path) -> Result<Value> {
+    let mut class: Value = files::read(path)?.with_context(|| path.display().to_string())?;
+    let program = class["sierra_program"].as_array().context("not a class")?;
+    let numbers = program.iter().take(3).map(|number| {
+        let number = Felt::from_hex(number.as_str().context("not a class")?)?;
+        Ok(number.to_string())
+    });
+    let version = numbers.collect::<Result<Vec<_>>>()?.join(".");
+    class["contract_class_version"] = version.into();
+    Ok(class)
 }
 
 /// One request that only the local network understands.
@@ -96,7 +110,11 @@ impl Network {
 
         fs::create_dir_all(folder)?;
         let log = fs::File::create(folder.with_extension("log"))?;
-        let account = built.join("contracts/Account.sierra.json");
+        let account = folder.join("account.json");
+        files::write(
+            &account,
+            &sierra(&built.join("contracts/Account.sierra.json"))?,
+        )?;
         let mut process = Command::new("starknet-devnet")
             .args(["--seed", "1", "--accounts", "16", "--chain-id", "TESTNET"])
             .args(["--start-time", &START.to_string(), "--timeout", "600"])
@@ -143,11 +161,9 @@ impl Network {
         let rpc = format!("http://127.0.0.1:{port}/rpc");
         let chain = Chain::new(&rpc, Felt::ZERO, 0)?;
         let declare = |folder: &Path, name: &str| -> Result<Felt> {
-            let file = |kind: &str| {
-                let path = folder.join(format!("{name}.{kind}.json"));
-                fs::read(&path).with_context(|| path.display().to_string())
-            };
-            let hash = chain.declare(&owner, &file("sierra")?, &file("casm")?);
+            let class = sierra(&folder.join(format!("{name}.sierra.json")))?;
+            let casm = fs::read(folder.join(format!("{name}.casm.json")))?;
+            let hash = chain.declare(&owner, class.to_string().as_bytes(), &casm);
             hash.with_context(|| format!("{}/{name}", folder.display()))
         };
 

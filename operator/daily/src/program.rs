@@ -69,6 +69,9 @@ pub enum Next {
     Wait(u64),
 }
 
+/// The most words of calldata in one transaction.
+const MOST_WORDS: usize = 5_000;
+
 /// An order in its slot.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Taken {
@@ -98,6 +101,10 @@ fn did(what: impl Into<String>) -> Option<Did> {
         gas: None,
         seconds: None,
     })
+}
+
+fn refuse<T>(reason: &str) -> Result<T> {
+    Err(Refused(reason.into()).into())
 }
 
 impl Program {
@@ -225,7 +232,12 @@ impl Program {
     fn requests(&self, admits: bool) -> Result<Option<Did>> {
         for (id, request) in self.desk.waiting()? {
             let reply = match request {
-                Request::Enrol { keys, proof } => {
+                None => refuse("the request cannot be read"),
+                // More words do not fit in a transaction.
+                Some(Request::Enrol { proof, .. }) if proof.len() > MOST_WORDS => {
+                    refuse("the proof is too long")
+                }
+                Some(Request::Enrol { keys, proof }) => {
                     if !admits {
                         continue;
                     }
@@ -235,8 +247,8 @@ impl Program {
                         Err(refused) => Err(refused),
                     }
                 }
-                Request::Deposit { member, salt } => self.opening(member, salt),
-                Request::Order(placed) => self.order(&id, *placed),
+                Some(Request::Deposit { member, salt }) => self.opening(member, salt),
+                Some(Request::Order(placed)) => self.order(&id, *placed),
             };
             let (what, reply) = match reply {
                 Ok(reply) => ("answered", reply),
@@ -263,7 +275,7 @@ impl Program {
     fn opening(&self, member: usize, salt: Fr) -> Result<Reply> {
         let keys = self.state.vault.keys.get(member).copied().flatten();
         let Some(keys) = keys else {
-            return Ok(Reply::Refused("no such member".into()));
+            return refuse("no such member");
         };
         let target = credit(keys.b, salt).hash();
         let opening = Opening { member, salt };
@@ -284,9 +296,8 @@ impl Program {
         let slot = match known {
             Some(slot) => slot,
             None => {
-                let refuse = |reason: &str| Err(Refused(reason.into()).into());
-                if placed.order.day != fr(day) {
-                    return refuse("the order is for another day");
+                if let Err(reason) = s.vault.admits(&placed) {
+                    return refuse(reason);
                 }
                 if s.now >= s.lock_of(day) {
                     return refuse("the day is locked");

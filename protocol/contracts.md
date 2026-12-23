@@ -49,15 +49,16 @@ The constructor takes the settings in the order of `rules_order` in the [profile
 
 ## Size and cost
 
-Measured with the full profile and Scarb 2.22.0. Gas comes from local tests with a stand-in verifier. A real check adds about 27 million, and the proof adds its calldata.
+Measured with the full profile and Scarb 2.22.0. Gas comes from local tests with a stand-in verifier. A real transaction adds about 47 million: 27 million for the proof check, 16 million for the 1,900 words of proof calldata, 1 million for the account, and 3 to 4 million that a real collection used beyond these. This was measured on the [local network](../operator/daily/README.md) with the small circuits, whose proofs have the same size.
 
 | Item | Measured | Network limit |
 | --- | ---: | ---: |
-| GardenVault bytecode, felts | 73,288 | 81,920 |
+| GardenVault bytecode, felts | 73,488 | 81,920 |
 | Seal of a quiet day, gas | 131 million | 1,110 million |
 | Seal of the heaviest day, gas | 372 million | 1,110 million |
+| The same with its proof, gas | 420 million, calculated | 1,110 million |
 | Late award, gas | 95 million | 1,110 million |
-| Exit with eight notes and a remainder, gas | 113 million | 1,110 million |
+| Exit with eight notes and a remainder, gas | 129 million | 1,110 million |
 | Collecting a ticket, gas | 15 million | 1,110 million |
 
 The heaviest day has 16 deposits, 16 key entries, 19 forced exits, two decisions, eight spent markers and six replaced seats. The [test](../tests/limits.cairo) can be repeated with `snforge test limits --gas-report`.

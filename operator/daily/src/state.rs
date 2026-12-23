@@ -7,7 +7,6 @@ use vault_kit::catalog::Catalogs;
 use vault_kit::chain::{Chain, Happened};
 use vault_kit::protocol::{Close, Event, Mode, Profile, Status, EXIT};
 use vault_model::field::Fr;
-use vault_model::leaving::Public;
 use vault_model::text;
 use vault_model::vault::{Awarded, Posted, Sealed, Today, Vault};
 
@@ -66,11 +65,8 @@ pub fn award(vault: &mut Vault, journal: &Journal, posted: &Posted) -> Result<Aw
 impl State {
     pub fn new(chain: &Chain) -> Result<Self> {
         let profile = chain.profile()?;
-        let settings = profile.settings.clone();
-        let first = chain.first_day(settings.get("clock.day"))?;
-        let [address, asset] = [chain.vault, profile.token].map(vault_kit::felts::fr);
-        let public = Public::new(settings, chain.id(), address, asset);
-        ensure!(public.ctx == profile.ctx, "the vault has another context");
+        let first = chain.first_day(profile.settings.get("clock.day"))?;
+        let public = chain.public()?;
         Ok(Self {
             catalogs: Catalogs::new(public.shape, first),
             // Every use sets its own source of random values.

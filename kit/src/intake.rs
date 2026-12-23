@@ -1,15 +1,15 @@
 //! The way members hand things to the operators. Here it is a folder. A private
 //! intake can replace it without a change to what is sent.
 use crate::files;
-use anyhow::{ensure, Result};
+use anyhow::{bail, ensure, Context, Result};
 use num_bigint::BigUint;
 use serde::{Deserialize, Serialize};
 use starknet_rust::core::types::Felt;
 use std::path::PathBuf;
 use vault_model::encoding::{promise, KeyLeaf};
-use vault_model::field::ascii;
-use vault_model::field::{big, from_big, Fr};
+use vault_model::field::{ascii, big, from_big, small, Fr};
 use vault_model::jubjub::{self, Point, Signature};
+use vault_model::leaving::Public;
 use vault_model::poseidon::wide;
 use vault_model::text;
 use vault_model::vault::Placed;
@@ -43,20 +43,46 @@ pub enum Reply {
     Refused(String),
 }
 
-impl Reply {
-    /// Whether all operators have signed for the slot.
-    pub fn promised(&self, ctx: Fr, day: u64, keys: &[Point]) -> bool {
-        let Self::Slot {
+/// An order with the slot that every operator promised it. If the locked day
+/// leaves it out, this is what contests the lock.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Promised {
+    pub placed: Placed,
+    pub day: u64,
+    pub slot: u64,
+    #[serde(with = "text")]
+    pub leaf: Fr,
+    pub promises: Vec<Signature>,
+}
+
+impl Promised {
+    /// Checks that the reply promises exactly this order.
+    pub fn new(placed: Placed, reply: Reply, public: &Public, keys: &[Point]) -> Result<Self> {
+        let (slot, leaf, promises) = match reply {
+            Reply::Slot {
+                slot,
+                leaf,
+                promises,
+            } => (slot, leaf, promises),
+            other => bail!("no promise: {other:?}"),
+        };
+        ensure!(
+            leaf == placed.leaf(public.ctx, public.shape.nodes),
+            "the operators promised another order"
+        );
+        let day = small(placed.order.day).context("day")?;
+        let message = promise(public.ctx, day, slot, leaf).hash();
+        let mut each = keys.iter().zip(&promises);
+        let all =
+            keys.len() == promises.len() && each.all(|(k, s)| jubjub::verify(*k, message, *s));
+        ensure!(all, "a promise is missing");
+        Ok(Self {
+            placed,
+            day,
             slot,
             leaf,
             promises,
-        } = self
-        else {
-            return false;
-        };
-        let message = promise(ctx, day, *slot, *leaf).hash();
-        let mut each = keys.iter().zip(promises);
-        keys.len() == promises.len() && each.all(|(k, s)| jubjub::verify(*k, message, *s))
+        })
     }
 }
 
@@ -87,8 +113,8 @@ impl Desk {
         files::read(&self.reply(id))
     }
 
-    /// Requests without an answer, oldest first.
-    pub fn waiting(&self) -> Result<Vec<(String, Request)>> {
+    /// Requests without an answer, oldest first. `None` is one nobody can read.
+    pub fn waiting(&self) -> Result<Vec<(String, Option<Request>)>> {
         let Ok(folder) = std::fs::read_dir(self.0.join("requests")) else {
             return Ok(vec![]);
         };
@@ -96,10 +122,12 @@ impl Desk {
         for file in folder {
             let file = file?;
             let (path, sent) = (file.path(), file.metadata()?.modified()?);
-            let id = path.file_stem().unwrap_or_default().to_string_lossy();
-            if path.extension().is_some_and(|x| x == "json") && !self.reply(&id).exists() {
-                let request = files::read(&path)?;
-                out.extend(request.map(|r| (sent, id.to_string(), r)));
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let id = name.strip_suffix(".json").unwrap_or_default();
+            let named = id.len() == 64 && id.bytes().all(|c| c.is_ascii_hexdigit());
+            if named && !self.reply(id).exists() {
+                let request = files::read(&path).unwrap_or_default();
+                out.push((sent, id.to_string(), request));
             }
         }
         out.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));

@@ -256,3 +256,57 @@ fn members_read_back_what_a_close_writes() {
     );
     assert!(record::open(&w.vault.shape, cipher, key, 2, 2).is_err());
 }
+
+/// The operators promise a slot only for what a close can open, and only to a
+/// member it can belong to.
+#[test]
+fn intake_admits_only_what_a_close_can_carry() {
+    let (mut w, _) = world();
+    let count = w.vault.batches.len() - 1;
+    let claim = Ask {
+        who: 1,
+        action: CLAIM,
+        amount: 1,
+        note: Some(w.vault.position(count, 3 + 1)),
+        ..Ask::default()
+    };
+    let good = w.place(claim).unwrap();
+    assert!(good.opening.grant.is_some());
+    assert_eq!(w.vault.admits(&good), Ok(()));
+
+    let refused = |w: &World, change: &dyn Fn(&mut Placed)| {
+        let mut placed = good.clone();
+        change(&mut placed);
+        w.vault.admits(&placed).unwrap_err()
+    };
+    let lists: [&dyn Fn(&mut Grant); 4] = [
+        &|g| g.durations.truncate(3),
+        &|g| g.amounts.push(0),
+        &|g| (g.durations, g.amounts) = (vec![], vec![]),
+        // As many words as a close expects, in the wrong lists.
+        &|g| g.amounts.extend(g.durations.pop()),
+    ];
+    for change in lists {
+        let why = refused(&w, &|p| change(p.opening.grant.as_mut().unwrap()));
+        assert!(why.contains("nodes"));
+    }
+    assert!(refused(&w, &|p| p.order.day += fr(1u64)).contains("day"));
+    let strangers: [&dyn Fn(&mut Placed); 4] = [
+        &|p| p.opening.sender = None,
+        &|p| p.order.amount += fr(1u64),
+        &|p| p.order.index = fr(2u64),
+        &|p| p.order.index = -fr(1u64),
+    ];
+    for change in strangers {
+        assert!(refused(&w, change).contains("signed"));
+    }
+    // An old key, and a member whose first close is still to come.
+    let new = w.members[1].rotated(&mut w.draw);
+    w.vault.keys_changed(new.leaf()).unwrap();
+    assert!(refused(&w, &|_| {}).contains("signed"));
+    let late = Member::new(3, &mut w.draw);
+    w.vault.keys_changed(late.leaf()).unwrap();
+    w.members.push(late);
+    let early = w.place(Ask { who: 3, ..claim }).unwrap();
+    assert!(w.vault.admits(&early).is_err());
+}
