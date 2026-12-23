@@ -17,9 +17,10 @@ function dice(seed) {
 
 const turns = new Map();
 
-// With `hand`, one kind of order is changed by hand the first time a member can
-// make it, and the story ends with that day.
-function* story(z, seed, days, hand) {
+// `cases` maps names to orders made by hand: a kind of order and a change to it.
+// Each is tried on every day until one allows it and then removed. It gives a day
+// of its own next to that day, with no effect on what the vault holds later.
+function* story(z, seed, days, cases = new Map()) {
     const { M, N, O, K, R, F, P: DECISIONS, T } = z;
     const { field, below, chance, pick } = dice(seed);
     const B = depth(places(z));
@@ -96,7 +97,7 @@ function* story(z, seed, days, hand) {
         if (stocked.length) kinds.push(3);
         if (stocked.some(n => held.lp[n] >= MIN_ORDER)) kinds.push(4, 4);
         if (mine.length) kinds.push(5, 5);
-        if (held.cash || !kinds.length) kinds.push(6);
+        if (held.cash || !kinds.length && !want) kinds.push(6);
         if (want && !kinds.includes(want)) return null;
         const kind = want ?? pick(kinds);
         order.action = BigInt(kind);
@@ -229,28 +230,35 @@ function* story(z, seed, days, hand) {
             position: slot.position, nk: slot.nk };
     };
 
-    // What a change by hand can look at.
-    const scene = () => ({ people, catalog, terms: n => terms(catalog[n], n),
-        backed: n => vault.ledger.accounts.some(a => a.lp[n]),
-        active: people.filter(person => vault.ledger.accounts[person.index].active),
-        // In the key tree and activated by the close of this day.
-        joining: people.filter(person => !vault.ledger.accounts[person.index].active
-            && queue.slice(0, R).some(entry => entry.index === person.index)),
-        waiting: people.filter(person => person.epoch && !vault.ledger.accounts[person.index].active) });
+    function* byHand(day) {
+        const accounts = vault.ledger.accounts, able = people.filter(person => accounts[person.index].active);
+        for (const [name, { action, change, twice }] of cases) {
+            for (const { index } of able) {
+                const slot = honest(index, accounts, 1n, action);
+                if (!slot) continue;
+                // What a change can look at, and also change.
+                const own = structuredClone(vault), today = structuredClone(day), account = accounts[index];
+                const scene = { vault: own, day: today, catalog: today.catalog, account, people, grants, available, owner,
+                    others: able.filter(person => person.index !== index), terms: n => terms(today.catalog[n], n),
+                    backed: n => accounts.some(a => a.lp[n]),
+                    // In the key tree, and not active yet.
+                    waiting: people.filter(person => person.epoch && !accounts[person.index].active) };
+                if (change?.(slot.order, slot, scene) === false) continue;
+                const again = twice && { ...slot, order: { ...slot.order, number: 2n }, random: field() };
+                today.slots = [seal(slot), ...(again ? [seal(again)] : [])];
+                while (today.slots.length < O) today.slots.push(emptySlot(z, field()));
+                cases.delete(name);
+                yield { name, vault: own, day: today, result: close(z, own, today) };
+                break;
+            }
+        }
+    }
 
     function orders() {
         const free = structuredClone(vault.ledger.accounts), numbers = Array(M).fill(0n), slots = [];
         const able = free.flatMap((a, i) => a.active ? [i] : []);
         let last;
         for (let s = 0; s < O; s++) {
-            // The first order that allows it carries the case made by hand.
-            const made = hand && !s ? able.map(who => honest(who, free, 1n, hand.action))
-                .find(slot => slot && hand.change(slot.order, slot, scene()) !== false) : undefined;
-            if (made) {
-                hand.done = true;
-                slots.push(seal(made));
-                continue;
-            }
             if (!able.length || chance(6)) {
                 slots.push(emptySlot(z, field()));
                 continue;
@@ -284,11 +292,11 @@ function* story(z, seed, days, hand) {
             const waiting = [...queue, ...delayed].some(entry => entry.index === person.index);
             if (waiting || !(person.epoch ? accounts[person.index].active && chance(12) : chance(35))) continue;
             vault.keys[person.index] = fresh(person);
-            // The last member waits: in the key tree, and not active for days.
+            // The last member waits: in the key tree, and not active for days, unlike the others.
             if (person.index === M - 1 && person.epoch === 1n) delayed.push(vault.keys[person.index]);
             else queue.push(vault.keys[person.index]);
         }
-        if (delayed.length && !hand?.hold && count >= 8) queue.push(delayed.pop());
+        if (delayed.length && count >= 8) queue.push(delayed.pop());
         for (const person of people) {
             const waiting = requests.some(entry => entry.index === person.index);
             if (!waiting && accounts[person.index].active && chance(3)) {
@@ -318,6 +326,7 @@ function* story(z, seed, days, hand) {
             forced: slotsOf(requests, F), decisions: settle, refresh: slotsOf(queue, R), exchange: list(R, secret),
             deposits: list(K, () => chance(75) ? deposit() : null), attempt: field(), snapshotSalt: field(),
             restSalt: field(), unused: list(places(z), field) };
+        if (!missed) yield* byHand(day);
         const at = structuredClone(vault);
         const result = close(z, vault, day);
 
@@ -355,7 +364,6 @@ function* story(z, seed, days, hand) {
             + sum(grants.filter(item => !item.spent).map(({ grant }) => sum(grant.amounts) - grant.paid)) + paidOut;
         if (held !== vault.total) throw new Error(`day ${today} loses ${vault.total - held}`);
         yield { vault: at, day, result };
-        if (hand?.done) return;
         today += chance(20) ? 1 + below(120) : 1;
     }
 }
