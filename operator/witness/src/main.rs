@@ -21,6 +21,7 @@ use witness::{
     plan::Plan,
     proof::Key,
     run::{self, CONNECTIONS},
+    wire::Counted,
 };
 
 #[derive(Parser)]
@@ -65,10 +66,11 @@ struct Config {
     network: NetworkConfigFile,
 }
 
-fn connect<const COUNT: usize>(path: &Path) -> Result<[TlsNetwork; COUNT]> {
+fn connect<const COUNT: usize>(path: &Path) -> Result<[Counted<TlsNetwork>; COUNT]> {
     let text = std::fs::read_to_string(path).wrap_err_with(|| path.display().to_string())?;
     let config: Config = toml::from_str(&text)?;
-    TlsNetwork::networks(NetworkConfig::try_from(config.network)?)
+    let nets = TlsNetwork::networks(NetworkConfig::try_from(config.network)?)?;
+    Ok(nets.map(Counted::new))
 }
 
 fn open(path: &Path) -> Result<BufReader<File>> {
@@ -127,18 +129,16 @@ fn main() -> Result<()> {
             let mut file = secret(&out)?;
             bincode::serialize_into(&mut file, &witness)?;
             file.flush()?;
-            let sent: usize = nets
-                .iter()
-                .flat_map(|net| {
-                    net.get_connection_stats()
-                        .iter()
-                        .map(|x| x.1.0)
-                        .collect::<Vec<_>>()
-                })
-                .sum();
+            let sum = |of: fn(&Counted<_>) -> u64| nets.iter().map(of).sum::<u64>();
             println!(
                 "{}",
-                json!({ "operator": nets[0].id(), "seconds": seconds, "sent_bytes": sent })
+                json!({
+                    "operator": nets[0].id(),
+                    "seconds": seconds,
+                    "dependent_trips": nets[0].trips(),
+                    "messages": sum(Counted::messages),
+                    "sent_bytes": sum(Counted::bytes),
+                })
             );
         }
         Command::Prove {

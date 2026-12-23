@@ -1,7 +1,7 @@
 //! What the operators do, in order, for one circuit. A plan holds no secret.
 //!
-//! Every value has a number: the order in which it is computed. An operation
-//! on shares is either local, or part of the step's single exchange, or part
+//! Every value has a place, which another value takes after its last use. An
+//! operation on shares is either local, or part of the step's single exchange, or part
 //! of a slower batch that runs beside the steps on a connection of its own.
 
 use std::{collections::BTreeMap, mem::take};
@@ -78,7 +78,7 @@ pub struct Batch {
     pub work: Work,
 }
 
-/// Results are numbered in the order of these fields.
+/// Results get their places in the order of these fields.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Step {
     /// Lanes whose oldest batch must be finished now
@@ -87,8 +87,57 @@ pub struct Step {
     pub start: Vec<Batch>,
     pub mul: Vec<(u32, u32)>,
     pub invert: Vec<u32>,
-    /// Values to open under a mask. They get no number.
+    /// Values to open under a mask. They get no place.
     pub open: Vec<u32>,
+    /// Places that nothing needs after this step
+    pub free: Vec<u32>,
+}
+
+/// Hands out places. The planner and every operator do this alike, so a plan
+/// need not say where each result goes.
+#[derive(Default)]
+pub struct Places {
+    free: Vec<u32>,
+    size: u32,
+}
+
+impl Places {
+    pub fn take(&mut self) -> u32 {
+        self.free.pop().unwrap_or_else(|| {
+            self.size += 1;
+            self.size - 1
+        })
+    }
+
+    pub fn free(&mut self, places: &[u32]) {
+        self.free.extend(places);
+    }
+}
+
+impl Step {
+    fn operands(&mut self) -> impl Iterator<Item = &mut u32> {
+        let local = self.local.iter_mut().flat_map(|local| {
+            let (a, b) = match local {
+                Local::Constant(_) | Local::Power(..) => (None, None),
+                Local::Add(a, b) | Local::Sub(a, b) => (Some(a), Some(b)),
+                Local::AddConstant(a, _) | Local::SubFrom(_, a) | Local::Scale(a, _) => {
+                    (Some(a), None)
+                }
+            };
+            a.into_iter().chain(b)
+        });
+        let slow = self.start.iter_mut().flat_map(|batch| {
+            let (one, two): (&mut [u32], &mut [(u32, u32)]) = match &mut batch.work {
+                Work::Bits(values, _) | Work::IsZero(values) => (values, &mut []),
+                Work::Divide(pairs) => (&mut [], pairs),
+            };
+            one.iter_mut()
+                .chain(two.iter_mut().flat_map(|(a, b)| [a, b]))
+        });
+        let mul = self.mul.iter_mut().flat_map(|(a, b)| [a, b]);
+        let rest = self.invert.iter_mut().chain(&mut self.open);
+        local.chain(slow).chain(mul).chain(rest)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -115,8 +164,8 @@ pub struct Plan {
     /// Inputs that the circuit declares public
     pub public_inputs: Vec<String>,
     pub steps: Vec<Step>,
-    /// How many values the steps compute, inputs included
-    pub values: u32,
+    /// The most shares that an operator holds at a time
+    pub places: u32,
     /// The constant one, the outputs and the public inputs
     pub public: Vec<Value>,
     pub witness: Vec<Value>,
@@ -205,6 +254,41 @@ struct Waiting {
     divide: Vec<u32>,
 }
 
+/// Turn the numbers of values into places. `keep` marks in a list of last uses
+/// what must stay to the end. Returns the place of every value, and how many
+/// places there are.
+fn give_places(
+    steps: &mut [Step],
+    inputs: u32,
+    results: &[u32],
+    keep: impl FnOnce(&mut [u32]),
+) -> (Vec<u32>, u32) {
+    let values = (inputs + results.iter().sum::<u32>()) as usize;
+    let mut last = vec![0; values];
+    for (now, step) in steps.iter_mut().enumerate() {
+        step.operands().for_each(|x| last[*x as usize] = now as u32);
+    }
+    keep(&mut last);
+    let mut places = Places::default();
+    let mut place: Vec<u32> = (0..inputs).map(|_| places.take()).collect();
+    for (now, (step, results)) in steps.iter_mut().zip(results).enumerate() {
+        place.extend((0..*results).map(|_| places.take()));
+        let mut free = vec![];
+        for x in step.operands() {
+            let value = *x as usize;
+            *x = place[value];
+            if last[value] == now as u32 {
+                // Only once, however often the step uses it
+                last[value] = u32::MAX;
+                free.push(place[value]);
+            }
+        }
+        places.free(&free);
+        step.free = free;
+    }
+    (place, places.size)
+}
+
 impl Plan {
     /// Start every operation as soon as its operands are known.
     pub fn new(mut all: Operations) -> Result<Self> {
@@ -258,7 +342,10 @@ impl Plan {
             "the inputs do not match the circuit"
         );
 
+        let inputs = values;
         let mut steps: Vec<Step> = vec![];
+        // How many values each step adds
+        let mut results = vec![];
         let mut waiting = Waiting::default();
         // For each lane, when its batch ends and which operations it computes.
         let mut lanes: Vec<Option<(usize, Vec<u32>)>> = vec![None; LANES];
@@ -266,6 +353,7 @@ impl Plan {
         let mut opened: Vec<u32> = vec![];
         let mut place = BTreeMap::new();
         for now in 0.. {
+            let before = values;
             let mut step = Step::default();
             for (lane, busy) in lanes.iter_mut().enumerate() {
                 if busy.as_ref().is_some_and(|(end, _)| *end == now) {
@@ -398,6 +486,7 @@ impl Plan {
             }
             let busy = lanes.iter().any(Option::is_some);
             steps.push(step);
+            results.push(values - before);
             if ready.is_empty() && opened.is_empty() && !busy {
                 break;
             }
@@ -405,20 +494,28 @@ impl Plan {
         let unplaced = (0..ops.len()).any(|at| live[at] && number[at] == NONE);
         ensure!(!unplaced, "an operation never became ready");
 
-        let renumber = |value: Value| match value {
-            Value::Shared(at) => Value::Shared(number[at as usize]),
+        let (kept, places) = give_places(&mut steps, inputs, &results, |last| {
+            let checked = all.checks.iter().map(|check| &check.value);
+            for value in all.public.iter().chain(&all.witness).chain(checked) {
+                if let Value::Shared(at) = value {
+                    last[number[*at as usize] as usize] = NONE;
+                }
+            }
+        });
+        let place = |value: Value| match value {
+            Value::Shared(at) => Value::Shared(kept[number[at as usize] as usize]),
             constant => constant,
         };
         Ok(Self {
             steps,
-            values,
-            public: all.public.into_iter().map(renumber).collect(),
-            witness: all.witness.into_iter().map(renumber).collect(),
+            places,
+            public: all.public.into_iter().map(place).collect(),
+            witness: all.witness.into_iter().map(place).collect(),
             checks: all
                 .checks
                 .into_iter()
                 .map(|check| Check {
-                    value: renumber(check.value),
+                    value: place(check.value),
                     ..check
                 })
                 .collect(),
@@ -440,7 +537,7 @@ impl Plan {
     pub fn summary(&self) -> BTreeMap<&'static str, usize> {
         let mut count = BTreeMap::from([
             ("steps", self.steps.len()),
-            ("values", self.values as usize),
+            ("places", self.places as usize),
         ]);
         for step in &self.steps {
             *count.entry("local").or_default() += step.local.len();

@@ -6,6 +6,7 @@
 //! steps, with one exchange of messages for everything in a step.
 
 pub mod batch;
+pub mod check;
 #[cfg(feature = "planner")]
 pub mod circuit;
 pub mod plan;

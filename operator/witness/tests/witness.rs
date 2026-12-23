@@ -4,27 +4,25 @@
 //! compute from them, value by value.
 
 use std::{
-    collections::BTreeMap,
     path::{Path, PathBuf},
     thread,
-    time::{Duration, Instant},
 };
 
 use ark_bn254::Fr;
 use ark_ff::{Field, One, Zero};
-use co_circom_types::{Rep3InputType, Rep3SharedInput, Rep3SharedWitness, split_input};
-use eyre::{Result, ensure, eyre};
-use mpc_core::protocols::rep3::{combine_field_elements, share_field_elements};
-use mpc_net::Network;
+use co_circom_types::{Rep3SharedInput, Rep3SharedWitness, split_input};
+use eyre::{Result, eyre};
+use mpc_core::protocols::rep3::share_field_elements;
 use num_bigint::BigUint;
 use serde::Deserialize;
 use serde_json::{Map, Value as Json, json};
 use witness::{
+    check::{self, compare},
     circuit,
     plan::{Op, Operations, Plan, Value},
     proof::Key,
     run::{self, CONNECTIONS},
-    wire::{Link, Local},
+    wire::{Counted, Local},
 };
 
 fn circuits() -> PathBuf {
@@ -57,8 +55,8 @@ fn split(plan: &Plan, input: &Map<String, Json>) -> Result<Shares> {
 
 /// What each operator does with its connections, all at the same time.
 fn operators<T: Send>(
-    nets: &[Vec<Local>; 3],
-    work: impl Fn(usize, &[Local]) -> Result<T> + Sync,
+    nets: &[Vec<Counted<Local>>; 3],
+    work: impl Fn(usize, &[Counted<Local>]) -> Result<T> + Sync,
 ) -> Result<Vec<T>> {
     thread::scope(|scope| {
         let mut threads = vec![];
@@ -76,53 +74,15 @@ fn operators<T: Send>(
 fn compute(
     plan: &Plan,
     shares: &Shares,
-    nets: &[Vec<Local>; 3],
+    nets: &[Vec<Counted<Local>>; 3],
 ) -> Result<Vec<Rep3SharedWitness<Fr>>> {
     operators(nets, |id, nets| {
         run::run(plan, run::inputs(plan, shares[id].clone(), id)?, nets)
     })
 }
 
-fn connect() -> [Vec<Local>; 3] {
-    Local::connect(CONNECTIONS, Duration::ZERO)
-}
-
-/// Combine the three witnesses. Each half of a share must match its copy.
-fn combine(shares: &[Rep3SharedWitness<Fr>]) -> Result<Vec<Fr>> {
-    let [a, b, c] = shares else {
-        panic!("three operators")
-    };
-    ensure!(
-        a.public_inputs == b.public_inputs && b.public_inputs == c.public_inputs,
-        "public values differ"
-    );
-    for (this, last) in [(a, c), (b, a), (c, b)] {
-        ensure!(
-            this.witness
-                .iter()
-                .zip(&last.witness)
-                .all(|(x, y)| x.b == y.a),
-            "copies differ"
-        );
-    }
-    let rest = combine_field_elements(&a.witness, &b.witness, &c.witness);
-    Ok([a.public_inputs.clone(), rest].concat())
-}
-
-fn compare(found: &[Fr], expected: &[Fr]) -> Result<()> {
-    ensure!(
-        found.len() == expected.len(),
-        "{} values and not {}",
-        found.len(),
-        expected.len()
-    );
-    let wrong = found.iter().zip(expected).filter(|(x, y)| x != y).count();
-    ensure!(
-        wrong == 0,
-        "{wrong} of {} values differ from circom",
-        expected.len()
-    );
-    Ok(())
+fn connect() -> [Vec<Counted<Local>>; 3] {
+    Local::connect(CONNECTIONS)
 }
 
 fn numbers(words: &[String]) -> Vec<Fr> {
@@ -132,14 +92,10 @@ fn numbers(words: &[String]) -> Vec<Fr> {
         .collect()
 }
 
-/// Add one to one operator's share of an input, and to nobody else's.
+/// Change one operator's share of an input.
 fn tamper(shares: &Shares, operator: usize) -> Shares {
     let mut shares = shares.clone();
-    let share = shares[operator].values_mut().find_map(|value| match value {
-        Rep3InputType::Shared(share) => Some(share),
-        Rep3InputType::Public(_) => None,
-    });
-    share.expect("a secret input").a += Fr::one();
+    check::tamper(&mut shares[operator]).expect("a secret input");
     shares
 }
 
@@ -172,15 +128,13 @@ fn every_value_is_the_same_as_in_circom() -> Result<()> {
             )?;
             assert_eq!(checks && case.file == "operations", !plan.checks.is_empty());
             let shares = split(&plan, &case.input)?;
-            let found = compute(&plan, &shares, &connect()).and_then(|x| combine(&x));
+            let found = compute(&plan, &shares, &connect());
             found
                 .and_then(|found| compare(&found, &expected))
                 .map_err(|error| error.wrap_err(format!("case {i}, {}", case.main)))?;
             for operator in 0..3 {
                 let found = compute(&plan, &tamper(&shares, operator), &connect());
-                let found = found
-                    .and_then(|x| combine(&x))
-                    .and_then(|x| compare(&x, &expected));
+                let found = found.and_then(|x| compare(&x, &expected));
                 assert!(
                     found.is_err(),
                     "operator {operator} changed its share of case {i}"
@@ -234,7 +188,8 @@ fn large_batches() -> Result<()> {
     let found = operators(&connect(), |id, nets| {
         run::run(&plan, shares[id].clone(), nets)
     })?;
-    compare(&combine(&found)?, &expected)
+    compare(&found, &expected)?;
+    Ok(())
 }
 
 #[test]
@@ -339,7 +294,7 @@ fn proves_only_a_right_witness() -> Result<()> {
         let shares = split(&plan, input.as_object().unwrap())?;
         let shares = operator.map_or(shares.clone(), |operator| tamper(&shares, operator));
         let witness = compute(&plan, &shares, &connect())?;
-        operators(&Local::connect(2, Duration::ZERO), |id, nets| {
+        operators(&Local::connect(2), |id, nets| {
             key.prove(witness[id].clone(), nets.try_into()?)
         })
     };
@@ -359,62 +314,6 @@ fn proves_only_a_right_witness() -> Result<()> {
     assert!(refused("8", None).contains("does not verify"));
     for operator in 0..3 {
         refused("9", Some(operator));
-    }
-    Ok(())
-}
-
-/// A whole circuit from a directory with `main.circom`, `input.json` and
-/// `witness.json`, which snarkjs exports. See the README.
-#[test]
-#[ignore = "takes minutes and needs WITNESS_DAY"]
-fn day() -> Result<()> {
-    let day = PathBuf::from(std::env::var("WITNESS_DAY")?);
-    let read = |name: &str| std::fs::read_to_string(day.join(name));
-    let round_trips = std::env::var("WITNESS_ROUND_TRIPS_MS").unwrap_or("0".into());
-    let expected = numbers(&serde_json::from_str::<Vec<String>>(&read(
-        "witness.json",
-    )?)?);
-    let plan = Plan::new(circuit::read(&day.join("main.circom"), false)?)?;
-    println!("{}", json!(plan.summary()));
-    let shares = split(&plan, &serde_json::from_str(&read("input.json")?)?)?;
-    for round_trip in round_trips.split(',') {
-        let delay = Duration::from_secs_f64(round_trip.parse::<f64>()? / 2000.0);
-        let nets = Local::connect(CONNECTIONS, delay);
-        let start = Instant::now();
-        let found = compute(&plan, &shares, &nets)?;
-        let seconds = start.elapsed().as_secs_f64();
-        compare(&combine(&found)?, &expected)?;
-        let sent = |net: &Local| {
-            net.get_connection_stats()
-                .iter()
-                .map(|x| x.1.0)
-                .sum::<usize>()
-        };
-        let sum = |of: &dyn Fn(&Local) -> usize| -> Vec<usize> {
-            nets.iter().map(|nets| nets.iter().map(of).sum()).collect()
-        };
-        let report = BTreeMap::from([
-            ("round_trip_ms", json!(round_trip)),
-            ("seconds", json!(seconds)),
-            ("same_values", json!(expected.len())),
-            (
-                "dependent_trips",
-                json!(nets.iter().map(|x| x[0].trips()).max()),
-            ),
-            ("messages", json!(sum(&|net| net.messages() as usize))),
-            ("sent_bytes", json!(sum(&sent))),
-        ]);
-        println!("{}", json!(report));
-    }
-    for operator in 0..3 {
-        let found = compute(&plan, &tamper(&shares, operator), &connect());
-        let error = found
-            .and_then(|x| combine(&x))
-            .and_then(|x| compare(&x, &expected));
-        println!(
-            "operator {operator} changed its share: {}",
-            error.expect_err("the same values")
-        );
     }
     Ok(())
 }

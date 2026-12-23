@@ -18,7 +18,7 @@ shares.
 2. The operators follow the plan. Everything in one step that takes one trip
    (products, inverses, openings under a mask) shares one exchange. Bits, zero
    tests and integer divisions take several trips and run beside the steps, on
-   six more connections.
+   six more connections. A share is dropped after its last use.
 3. Powers up to the fifth, as in Poseidon, take one trip and not three. The
    operators prepare a random mask with its powers, open the value minus the
    mask, and compute the power locally.
@@ -75,18 +75,12 @@ leaves the compiler out.
 `cargo test --locked` compares every value with ordinary circom for the circuits
 in `tests/circuits`, among them the arrays that the library gets wrong.
 
-A whole day is compared from a directory with `main.circom`, `input.json` and
-the witness of ordinary circom:
+`day.py` times a settlement day of the circuit in `assurance/capacity`: three
+operator processes over TLS on one Linux host, each in its own network namespace.
+The kernel (`tc netem`) delays what they send to a round trip of 20 ms and limits
+each to 100 Mbit/s in both directions. The script first measures that delay and
+limit, and afterwards compares every value with ordinary circom. The workflow
+`witness.yml` runs it with 128 members when started by hand.
 
-```sh
-circom main.circom --r1cs --wasm --O2
-snarkjs wtns calculate main_js/main.wasm input.json day.wtns
-snarkjs wtns export json day.wtns witness.json
-WITNESS_DAY=$PWD WITNESS_ROUND_TRIPS_MS=0,1,20 \
-  cargo test --release --locked --test witness day -- --ignored --nocapture
-```
-
-The three operators are then threads of one process. Every message arrives half
-a round trip after it was sent, whatever its size, so the time leaves out limits
-on bandwidth. `dependent_trips` is the longest chain of messages that wait for
-each other.
+`dependent_trips` in an operator's report is the longest chain of messages that
+wait for each other.

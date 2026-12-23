@@ -1,0 +1,100 @@
+name: Joint witness
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['operator/witness/**', '.github/workflows/witness.yml']
+  push:
+    branches: [main, operators/batched-witness]
+    paths: ['operator/witness/**', '.github/workflows/witness.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: witness-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: operator/witness
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt,clippy --no-self-update
+      - run: cargo +1.96.0 fmt --check
+      - run: cargo +1.96.0 clippy --locked --all-targets -- -D warnings
+      - run: cargo +1.96.0 test --locked
+
+  # One day with 128 members: three operators on this host, 20 ms and 100 Mbit/s
+  # apart. By hand, and once from the branch that adds it.
+  day:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/operators/batched-witness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # The branch assurance/capacity, which holds the circuit and its inputs
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: e034129cba3396fee009d8a5a37043aa1a62d625
+          path: capacity
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Find the kernel's network emulator
+        run: |
+          sudo modprobe sch_netem || {
+              sudo apt-get update
+              sudo apt-get install --yes "linux-modules-extra-$(uname -r)"
+              sudo modprobe sch_netem
+          }
+      - name: Add swap for the compilers
+        run: |
+          sudo fallocate -l 48G /witness.swap
+          sudo chmod 600 /witness.swap
+          sudo mkswap /witness.swap
+          sudo swapon /witness.swap
+      - run: npm ci --ignore-scripts --prefix proof
+      # The operator is built without the circom compiler, as it would run.
+      - name: Build the programs
+        working-directory: operator/witness
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal --no-self-update
+          mkdir "$RUNNER_TEMP/bin"
+          cargo +1.96.0 build --release --locked --no-default-features --bin operator --example compare
+          cp target/release/operator target/release/examples/compare "$RUNNER_TEMP/bin/"
+          cargo +1.96.0 build --release --locked --bin plan
+          cp target/release/plan "$RUNNER_TEMP/bin/"
+          curl --fail --silent --show-error --location --retry 3 \
+              https://github.com/iden3/circom/releases/download/v2.2.3/circom-linux-amd64 -o "$RUNNER_TEMP/bin/circom"
+          echo "85342c7ff332d948df7c0c50ecf201e6129349aef550ce873f3c811b79fe53a3  $RUNNER_TEMP/bin/circom" | sha256sum --check -
+          chmod +x "$RUNNER_TEMP/bin/circom"
+      - run: printf '%s\n' "$PWD/proof/node_modules/.bin" "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # The smallest day first, so that a fault shows in minutes.
+      - name: Smallest day
+        run: |
+          python3 -u operator/witness/day.py prepare "$RUNNER_TEMP/small" capacity/assurance/capacity \
+              --members 3 --slots 1 --prior 1 --deposits 1 --refresh 1
+          sudo env "PATH=$PATH" python3 -u operator/witness/day.py measure "$RUNNER_TEMP/small"
+      - run: nproc && free -m && df -h / && grep -m1 "model name" /proc/cpuinfo
+      - name: Plan the full day and compute it with ordinary circom
+        run: |
+          python3 -u operator/witness/day.py prepare "$RUNNER_TEMP/day" capacity/assurance/capacity \
+              --members 128 --shape contributor --nodes 8 --packed 1
+      - name: Time three operators on the full day
+        run: sudo env "PATH=$PATH" python3 -u operator/witness/day.py measure "$RUNNER_TEMP/day"

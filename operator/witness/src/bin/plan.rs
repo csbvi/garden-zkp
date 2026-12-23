@@ -25,7 +25,7 @@ fn main() -> eyre::Result<()> {
     bincode::serialize_into(BufWriter::new(File::create(&cli.out)?), &plan)?;
     let mut report = serde_json::json!(plan.summary());
     report["read_seconds"] = read.into();
-    report["seconds"] = start.elapsed().as_secs_f64().into();
+    report["plan_seconds"] = (start.elapsed().as_secs_f64() - read).into();
     println!("{report}");
     Ok(())
 }

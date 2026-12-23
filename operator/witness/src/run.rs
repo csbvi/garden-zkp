@@ -18,11 +18,12 @@ use mpc_core::{
         network::Rep3NetworkExt,
     },
 };
+use mpc_net::Network;
 
 use crate::{
     batch::{self, Share},
-    plan::{LANES, Local, MAX_POWER, Plan, Step, Value, Work},
-    wire::Link,
+    plan::{LANES, Local, MAX_POWER, Places, Plan, Step, Value, Work},
+    wire::Counted,
 };
 
 /// Connections that a run needs.
@@ -55,7 +56,11 @@ pub fn inputs(plan: &Plan, mut inputs: Rep3SharedInput<Fr>, id: usize) -> Result
 
 /// Compute the shared witness. Every operator runs this at the same time with
 /// the same plan. The outputs and public inputs of the circuit become public.
-pub fn run<N: Link>(plan: &Plan, inputs: Vec<Share>, nets: &[N]) -> Result<Rep3SharedWitness<Fr>> {
+pub fn run<N: Network>(
+    plan: &Plan,
+    inputs: Vec<Share>,
+    nets: &[Counted<N>],
+) -> Result<Rep3SharedWitness<Fr>> {
     let [net, lanes @ ..] = nets else {
         bail!("no connection")
     };
@@ -85,8 +90,7 @@ pub fn run<N: Link>(plan: &Plan, inputs: Vec<Share>, nets: &[N]) -> Result<Rep3S
         }
 
         let mut masks = Masks::new(plan, net, &mut state)?;
-        let mut values = inputs;
-        values.reserve_exact((plan.values as usize).saturating_sub(values.len()));
+        let mut values = Values::new(inputs, plan.places as usize);
         let mut opened = vec![];
         for step in &plan.steps {
             for lane in &step.finish {
@@ -109,7 +113,7 @@ pub fn run<N: Link>(plan: &Plan, inputs: Vec<Share>, nets: &[N]) -> Result<Rep3S
             }
             masks.used += opened.len();
             for batch in &step.start {
-                let of = |x: &u32| values[*x as usize];
+                let of = |x: &u32| values.of(*x);
                 let operands = match &batch.work {
                     Work::Bits(values, _) | Work::IsZero(values) => values.iter().map(of).collect(),
                     Work::Divide(pairs) => {
@@ -123,12 +127,11 @@ pub fn run<N: Link>(plan: &Plan, inputs: Vec<Share>, nets: &[N]) -> Result<Rep3S
                     .map_err(|_| eyre!("a lane stopped"))?;
             }
             opened = exchange(step, &mut values, &masks, net, &mut state)?;
+            values.places.free(&step.free);
         }
-        ensure!(values.len() == plan.values as usize, "the plan is damaged");
-
         let of = |value: &Value| match value {
             Value::Constant(at) => constant(state.id, plan.constants[*at as usize]),
-            Value::Shared(at) => values[*at as usize],
+            Value::Shared(at) => values.of(*at),
         };
         if !plan.checks.is_empty() {
             let checks: Vec<Share> = plan.checks.iter().map(|check| of(&check.value)).collect();
@@ -148,7 +151,41 @@ pub fn run<N: Link>(plan: &Plan, inputs: Vec<Share>, nets: &[N]) -> Result<Rep3S
     })
 }
 
-fn same_plan<N: Link>(plan: &Plan, net: &N) -> Result<()> {
+/// The shares that a later step still needs.
+struct Values {
+    shares: Vec<Share>,
+    places: Places,
+}
+
+impl Values {
+    fn new(inputs: Vec<Share>, size: usize) -> Self {
+        let mut values = Self {
+            shares: Vec::with_capacity(size),
+            places: Places::default(),
+        };
+        values.extend(inputs);
+        values
+    }
+
+    fn of(&self, place: u32) -> Share {
+        self.shares[place as usize]
+    }
+
+    fn push(&mut self, share: Share) {
+        let place = self.places.take() as usize;
+        if place == self.shares.len() {
+            self.shares.push(share);
+        } else {
+            self.shares[place] = share;
+        }
+    }
+
+    fn extend(&mut self, shares: impl IntoIterator<Item = Share>) {
+        shares.into_iter().for_each(|share| self.push(share));
+    }
+}
+
+fn same_plan<N: Network>(plan: &Plan, net: &Counted<N>) -> Result<()> {
     let digest = plan.digest()?;
     let others = [(net.id() + 1) % 3, (net.id() + 2) % 3];
     for id in others {
@@ -171,7 +208,7 @@ struct Masks {
 }
 
 impl Masks {
-    fn new<N: Link>(plan: &Plan, net: &N, state: &mut Rep3State) -> Result<Self> {
+    fn new<N: Network>(plan: &Plan, net: &Counted<N>, state: &mut Rep3State) -> Result<Self> {
         let count: usize = plan.steps.iter().map(|step| step.open.len()).sum();
         let mut powers = vec![];
         if count > 0 {
@@ -195,13 +232,13 @@ impl Masks {
 
 fn compute(
     local: &Local,
-    values: &[Share],
+    values: &Values,
     constants: &[Fr],
     opened: &[Fr],
     masks: &Masks,
     state: &Rep3State,
 ) -> Share {
-    let of = |x: u32| values[x as usize];
+    let of = |x: u32| values.of(x);
     let known = |x: u32| constants[x as usize];
     match *local {
         Local::Constant(c) => constant(state.id, known(c)),
@@ -229,18 +266,18 @@ fn compute(
 }
 
 /// Everything of a step that takes one trip, in one message to each side.
-fn exchange<N: Link>(
+fn exchange<N: Network>(
     step: &Step,
-    values: &mut Vec<Share>,
+    values: &mut Values,
     masks: &Masks,
-    net: &N,
+    net: &Counted<N>,
     state: &mut Rep3State,
 ) -> Result<Vec<Fr>> {
     let (products, inverses, openings) = (step.mul.len(), step.invert.len(), step.open.len());
     if products + inverses + openings == 0 {
         return Ok(vec![]);
     }
-    let of = |x: u32| values[x as usize];
+    let of = |x: u32| values.of(x);
     // The inverse of x is r / (x r), with x r in the open.
     let blinds: Vec<Share> = (0..inverses).map(|_| rand(state)).collect();
     let left: Vec<Share> = step
