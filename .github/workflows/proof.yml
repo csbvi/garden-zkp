@@ -5,9 +5,10 @@ on:
   pull_request:
     paths:
       - .github/workflows/proof.yml
+      - integration/**
       - proof/**
       - recovery/**
-      - scripts/ci-tools.sh
+      - scripts/**
       - src/**
   workflow_dispatch:
 
