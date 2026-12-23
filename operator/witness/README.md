@@ -80,7 +80,25 @@ operator processes over TLS on one Linux host, each in its own network namespace
 The kernel (`tc netem`) delays what they send to a round trip of 20 ms and limits
 each to 100 Mbit/s in both directions. The script first measures that delay and
 limit, and afterwards compares every value with ordinary circom. The workflow
-`witness.yml` runs it with 128 members when started by hand.
+`witness.yml` runs it with 32 and 64 members when started by hand.
 
 `dependent_trips` in an operator's report is the longest chain of messages that
 wait for each other.
+
+## Measured
+
+On a GitHub runner with 4 processors on 23 December 2026, one run each, with a
+measured round trip of 22 ms and 96 Mbit/s for each operator. Every value was the
+same as in ordinary circom. The time is for the witness alone and includes neither
+the plan nor the proof.
+
+| Members | Time | Sent by each operator | Memory of each | Trips | Values compared |
+| --- | --- | --- | --- | --- | --- |
+| 3, smallest day | 30 s | 5, 33, 6 MB | 76, 108, 43 MiB | 2,602 | 85,959 |
+| 32 | 83 s | 54, 556, 103 MB | 691, 612, 416 MiB | 2,905 | 932,812 |
+| 64 | 104 s | 92, 751, 180 MB | 889, 709, 615 MiB | 2,967 | 1,559,341 |
+
+The plan is made once for each circuit. It took 126 s and 5.0 GiB with 32 members,
+and 241 s and 8.4 GiB with 64. With 128 members the runner stopped answering after
+53 minutes of planning, most likely for lack of memory, so that size is not
+measured. The circuit is the capacity test's and not the final one.
