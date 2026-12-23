@@ -18,7 +18,3 @@ python3 -B assurance/histories.py model/target/debug/vault-model --histories 60 
 With `--faults`, the second check puts one deliberate mistake at a time into the Python rules. Each has to be found.
 
 Both versions were written from the same specification by the same author. A mistake in the text, or the same misreading in both, would pass. The checks cover neither the contract, the circuits nor the limits on time. Nobody independent has reviewed them.
-
-## The earlier local profile
-
-`test_acceptance.py` and `test_padding.py` check the signed records and bulletins of the [earlier profile](../protocol/local-v1.json). Run them with `python3 -B -m unittest discover -s assurance -v` after installing the [integration dependencies](../integration/README.md).

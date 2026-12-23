@@ -1,0 +1,39 @@
+{
+  "protocol": "v1",
+  "status": "in development",
+  "chain": "SN_SEPOLIA",
+  "deployment": null,
+  "contracts": {
+    "GardenVault": {
+      "abi": "abi/v1/GardenVault.json",
+      "abi_sha256": "d29ab7a07753a7093c9da2c8d0efc6dcd3b0c0cafd7cbaa6af82a33a21fcead7"
+    },
+    "ProofRouter": {
+      "abi": "abi/v1/ProofRouter.json",
+      "abi_sha256": "847d0ee6f2502338992bd84836709d1d6ddc969917f5c6eb2deed117ea721bbc"
+    }
+  },
+  "circuits": {
+    "close": [
+      1,
+      2
+    ],
+    "collect": [
+      3
+    ],
+    "exit": [
+      4
+    ],
+    "challenge": [
+      5
+    ],
+    "keys": [
+      6
+    ],
+    "award": [
+      7,
+      8
+    ]
+  },
+  "verification_keys": null
+}

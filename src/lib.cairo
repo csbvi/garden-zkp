@@ -36,6 +36,11 @@ pub mod TestAsset {
     }
 }
 
+pub mod catalog;
+pub mod constants;
+pub mod hashing;
+pub mod lists;
 pub mod protocol;
-pub mod reader;
+pub mod router;
+pub mod settings;
 pub mod vault;
