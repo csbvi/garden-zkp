@@ -62,6 +62,10 @@ python3 -B scripts/test_verify.py
 
 The Cairo tests exercise supply, the smallest transferable quantity, insufficient balance, allowance consumption, invalid recipients and the chain restriction. The Python tests use local responses. Regenerate a reviewed interface with `python3 scripts/abi.py --write` only after selecting the appropriate ABI version.
 
+`python3 -B scripts/readiness.py target/dev/*.contract_class.json` compares built classes with the network's published size limits. It also accepts `--calldata NAME=FELTS` and `--l2-gas NAME=GAS`. The limits were read on 23 December 2026, so check them again before every deployment.
+
+Use an account whose class is Sierra 1.7.0 or newer to declare, deploy and submit seals. The network charges every call made from an older class at a higher rate, which cost three to four times more in simulations.
+
 ## Public network checks
 
 Run `python3 -B scripts/verify_sepolia.py` for a read-only check. The script compares [Starkscan](https://starkscan.co/docs/rpc) and [PublicNode](https://starknet.publicnode.com/) at a common accepted block. It checks the pinned STRK class, 18 decimals and block freshness. No account, key or transaction is needed.
