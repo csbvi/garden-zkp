@@ -1,0 +1,514 @@
+{
+  "counts": {
+    "cipher=cached deposits=1 members=8": {
+      "compile_rss_mib": 1904,
+      "compile_seconds": 335.31,
+      "constraints": 383541,
+      "main": "Day(8,8,2,2,1,19,32,1,4)"
+    },
+    "cipher=cached forced=2 members=16": {
+      "compile_rss_mib": 2303,
+      "compile_seconds": 514.31,
+      "constraints": 490560,
+      "main": "Day(16,8,2,2,8,2,32,1,4)"
+    },
+    "cipher=cached forced=2 members=4": {
+      "compile_rss_mib": 1343,
+      "compile_seconds": 287.04,
+      "constraints": 297472,
+      "main": "Day(4,8,2,2,8,2,32,1,4)"
+    },
+    "cipher=cached forced=2 members=8": {
+      "compile_rss_mib": 1702,
+      "compile_seconds": 354.79,
+      "constraints": 363932,
+      "main": "Day(8,8,2,2,8,2,32,1,4)"
+    },
+    "cipher=cached forced=8 members=16": {
+      "compile_rss_mib": 2354,
+      "compile_seconds": 532.96,
+      "constraints": 498564,
+      "main": "Day(16,8,2,2,8,8,32,1,4)"
+    },
+    "cipher=cached forced=8 members=4": {
+      "compile_rss_mib": 1355,
+      "compile_seconds": 297.01,
+      "constraints": 307700,
+      "main": "Day(4,8,2,2,8,8,32,1,4)"
+    },
+    "cipher=cached forced=8 members=8": {
+      "compile_rss_mib": 1740,
+      "compile_seconds": 362.91,
+      "constraints": 371498,
+      "main": "Day(8,8,2,2,8,8,32,1,4)"
+    },
+    "cipher=cached history=20 members=8": {
+      "compile_rss_mib": 1832,
+      "compile_seconds": 296.69,
+      "constraints": 363337,
+      "main": "Day(8,8,2,2,8,19,20,1,4)"
+    },
+    "cipher=cached members=10": {
+      "compile_rss_mib": 2102,
+      "compile_seconds": 378.09,
+      "constraints": 426370,
+      "main": "Day(10,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=16": {
+      "compile_rss_mib": 2433,
+      "compile_seconds": 571.49,
+      "constraints": 514438,
+      "main": "Day(16,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=3": {
+      "compile_rss_mib": 1549,
+      "compile_seconds": 203.39,
+      "constraints": 307923,
+      "main": "Day(3,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=32": {
+      "compile_rss_mib": 3734,
+      "compile_seconds": 1392.56,
+      "constraints": 763867,
+      "main": "Day(32,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=4": {
+      "compile_rss_mib": 1510,
+      "compile_seconds": 307.25,
+      "constraints": 321890,
+      "main": "Day(4,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=8": {
+      "compile_rss_mib": 1918,
+      "compile_seconds": 233.83,
+      "constraints": 386569,
+      "main": "Day(8,8,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 nodes=1": {
+      "compile_rss_mib": 1674,
+      "compile_seconds": 228.16,
+      "constraints": 363878,
+      "main": "Day(8,8,1,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 nodes=3": {
+      "compile_rss_mib": 1854,
+      "compile_seconds": 370.13,
+      "constraints": 404975,
+      "main": "Day(8,8,3,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 prior=1": {
+      "compile_rss_mib": 1672,
+      "compile_seconds": 331.07,
+      "constraints": 358899,
+      "main": "Day(8,8,2,1,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 prior=3": {
+      "compile_rss_mib": 1900,
+      "compile_seconds": 411.81,
+      "constraints": 410391,
+      "main": "Day(8,8,2,3,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 refresh=1": {
+      "compile_rss_mib": 1904,
+      "compile_seconds": 311.28,
+      "constraints": 374524,
+      "main": "Day(8,8,2,2,8,19,32,1,1)"
+    },
+    "cipher=cached members=8 slots=16": {
+      "compile_rss_mib": 2744,
+      "compile_seconds": 644.71,
+      "constraints": 635819,
+      "main": "Day(8,16,2,2,8,19,32,1,4)"
+    },
+    "cipher=cached members=8 slots=4": {
+      "compile_rss_mib": 1484,
+      "compile_seconds": 147.01,
+      "constraints": 257622,
+      "main": "Day(8,4,2,2,8,19,32,1,4)"
+    },
+    "cipher=daily members=16": {
+      "compile_rss_mib": 2521,
+      "compile_seconds": 579.14,
+      "constraints": 569378,
+      "main": "Day(16,8,2,2,8,19,32,0,16)"
+    },
+    "cipher=daily members=4": {
+      "compile_rss_mib": 1626,
+      "compile_seconds": 174.48,
+      "constraints": 323618,
+      "main": "Day(4,8,2,2,8,19,32,0,4)"
+    },
+    "cipher=daily members=8": {
+      "compile_rss_mib": 1845,
+      "compile_seconds": 386.58,
+      "constraints": 406033,
+      "main": "Day(8,8,2,2,8,19,32,0,8)"
+    },
+    "cipher=split members=16": {
+      "compile_rss_mib": 2064,
+      "compile_seconds": 320.53,
+      "constraints": 430006,
+      "main": "Day(16,8,2,2,8,19,32,9,4)"
+    },
+    "cipher=split members=4": {
+      "compile_rss_mib": 1403,
+      "compile_seconds": 265.01,
+      "constraints": 300782,
+      "main": "Day(4,8,2,2,8,19,32,9,4)"
+    },
+    "cipher=split members=8": {
+      "compile_rss_mib": 1737,
+      "compile_seconds": 223.71,
+      "constraints": 344353,
+      "main": "Day(8,8,2,2,8,19,32,9,4)"
+    }
+  },
+  "node_counts": {
+    "cipher=cached members=16 nodes=4": {
+      "compile_rss_mib": 2863,
+      "compile_seconds": 614.44,
+      "constraints": 597580,
+      "main": "Day(16,8,4,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=16 nodes=4 shape=contributor": {
+      "compile_rss_mib": 2868,
+      "compile_seconds": 376.04,
+      "constraints": 581980,
+      "main": "Day(16,8,4,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=4 nodes=16": {
+      "compile_rss_mib": 2437,
+      "compile_seconds": 405.67,
+      "constraints": 531360,
+      "main": "Day(4,8,16,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=4 nodes=4": {
+      "compile_rss_mib": 1666,
+      "compile_seconds": 347.62,
+      "constraints": 354900,
+      "main": "Day(4,8,4,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=4 nodes=4 shape=contributor": {
+      "compile_rss_mib": 1671,
+      "compile_seconds": 216.9,
+      "constraints": 347136,
+      "main": "Day(4,8,4,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=4 nodes=8": {
+      "compile_rss_mib": 1717,
+      "compile_seconds": 297.92,
+      "constraints": 406516,
+      "main": "Day(4,8,8,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=4 nodes=8 shape=contributor": {
+      "compile_rss_mib": 1827,
+      "compile_seconds": 168.39,
+      "constraints": 387836,
+      "main": "Day(4,8,8,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=4 shape=contributor": {
+      "compile_rss_mib": 1601,
+      "compile_seconds": 119.82,
+      "constraints": 319454,
+      "main": "Day(4,8,2,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=8 nodes=16": {
+      "compile_rss_mib": 3382,
+      "compile_seconds": 979.87,
+      "constraints": 704479,
+      "main": "Day(8,8,16,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=8 nodes=4": {
+      "compile_rss_mib": 2062,
+      "compile_seconds": 160.63,
+      "constraints": 436291,
+      "main": "Day(8,8,4,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=8 nodes=4 shape=contributor": {
+      "compile_rss_mib": 2039,
+      "compile_seconds": 141.21,
+      "constraints": 425767,
+      "main": "Day(8,8,4,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=8 nodes=8": {
+      "compile_rss_mib": 2347,
+      "compile_seconds": 304.02,
+      "constraints": 513795,
+      "main": "Day(8,8,8,2,8,19,32,1,4,0)"
+    },
+    "cipher=cached members=8 nodes=8 shape=contributor": {
+      "compile_rss_mib": 2289,
+      "compile_seconds": 201.11,
+      "constraints": 488075,
+      "main": "Day(8,8,8,2,8,19,32,1,4,1)"
+    },
+    "cipher=cached members=8 shape=contributor": {
+      "compile_rss_mib": 1912,
+      "compile_seconds": 238.66,
+      "constraints": 383093,
+      "main": "Day(8,8,2,2,8,19,32,1,4,1)"
+    }
+  },
+  "parts": {
+    "8 scalars as 16 limbs": {
+      "compile_rss_mib": 137,
+      "compile_seconds": 0.41,
+      "constraints": 4120,
+      "main": "Direct(8)"
+    },
+    "account leaf": {
+      "compile_rss_mib": 167,
+      "compile_seconds": 0.54,
+      "constraints": 399,
+      "main": "AccountLeaf(2)"
+    },
+    "batch proof, 32 of 128 records": {
+      "compile_rss_mib": 2070,
+      "compile_seconds": 210.59,
+      "constraints": 321482,
+      "main": "Batch(32, 128, 8, 2, 2)"
+    },
+    "batch proof, 64 of 128 records": {
+      "compile_rss_mib": 3874,
+      "compile_seconds": 1463.42,
+      "constraints": 641688,
+      "main": "Batch(64, 128, 8, 2, 2)"
+    },
+    "chained hash of 109 fields": {
+      "compile_rss_mib": 247,
+      "compile_seconds": 5.65,
+      "constraints": 26157,
+      "main": "Chain(109)"
+    },
+    "chained hash of 45 fields": {
+      "compile_rss_mib": 188,
+      "compile_seconds": 2.37,
+      "constraints": 10797,
+      "main": "Chain(45)"
+    },
+    "chained hash of 8 fields": {
+      "compile_rss_mib": 153,
+      "compile_seconds": 0.69,
+      "constraints": 1917,
+      "main": "Chain(8)"
+    },
+    "exit, 1 note": {
+      "compile_rss_mib": 503,
+      "compile_seconds": 6.93,
+      "constraints": 23891,
+      "main": "Exit(1, 128, 2, 9, 32)"
+    },
+    "exit, 8 notes": {
+      "compile_rss_mib": 799,
+      "compile_seconds": 30.01,
+      "constraints": 118238,
+      "main": "Exit(8, 128, 2, 9, 32)"
+    },
+    "floor division with remainder": {
+      "compile_rss_mib": 117,
+      "compile_seconds": 0.23,
+      "constraints": 193,
+      "main": "Floor(64)"
+    },
+    "grant commitment": {
+      "compile_rss_mib": 199,
+      "compile_seconds": 0.77,
+      "constraints": 540,
+      "main": "Grant(2)"
+    },
+    "key exchange": {
+      "compile_rss_mib": 134,
+      "compile_seconds": 0.58,
+      "constraints": 3052,
+      "main": "Exchange()"
+    },
+    "key leaf": {
+      "compile_rss_mib": 166,
+      "compile_seconds": 0.54,
+      "constraints": 414,
+      "main": "KeyLeaf()"
+    },
+    "note path, 9 + 1 + 32 hashes": {
+      "compile_rss_mib": 184,
+      "compile_seconds": 2.1,
+      "constraints": 10159,
+      "main": "NotePath(9, 32)"
+    },
+    "order slot, scans excluded": {
+      "compile_rss_mib": 476,
+      "compile_seconds": 6.2,
+      "constraints": 28476,
+      "main": "Slot(2, 7, 9, 32)"
+    },
+    "plain record commitment": {
+      "compile_rss_mib": 186,
+      "compile_seconds": 1.24,
+      "constraints": 2142,
+      "main": "Plain(49)"
+    },
+    "record commitment only": {
+      "compile_rss_mib": 183,
+      "compile_seconds": 1.45,
+      "constraints": 2649,
+      "main": "RecordLeaf(54)"
+    },
+    "record exactly as drafted, 49 words": {
+      "compile_rss_mib": 296,
+      "compile_seconds": 7.93,
+      "constraints": 36084,
+      "main": "DraftRecord(49)"
+    },
+    "record, 49 words": {
+      "compile_rss_mib": 210,
+      "compile_seconds": 2.57,
+      "constraints": 7398,
+      "main": "Record(49)"
+    },
+    "salt": {
+      "compile_rss_mib": 153,
+      "compile_seconds": 0.37,
+      "constraints": 294,
+      "main": "Salt()"
+    },
+    "selection among 128": {
+      "compile_rss_mib": 128,
+      "compile_seconds": 0.38,
+      "constraints": 136,
+      "main": "Select(128)"
+    },
+    "signature": {
+      "compile_rss_mib": 175,
+      "compile_seconds": 0.85,
+      "constraints": 4251,
+      "main": "Signature()"
+    },
+    "ticket commitment": {
+      "compile_rss_mib": 166,
+      "compile_seconds": 0.5,
+      "constraints": 399,
+      "main": "Ticket()"
+    },
+    "tree node": {
+      "compile_rss_mib": 147,
+      "compile_seconds": 0.41,
+      "constraints": 241,
+      "main": "Path(1)"
+    },
+    "wide digest of 110 fields": {
+      "compile_rss_mib": 219,
+      "compile_seconds": 3.24,
+      "constraints": 4839,
+      "main": "Digest(110)"
+    },
+    "wide digest of 45 fields": {
+      "compile_rss_mib": 222,
+      "compile_seconds": 1.65,
+      "constraints": 1824,
+      "main": "Digest(45)"
+    }
+  },
+  "widths": {
+    "Cipher(3)": {
+      "compile_rss_mib": 149,
+      "compile_seconds": 1.01,
+      "constraints": 525,
+      "main": "Cipher(3)"
+    },
+    "Cipher(6)": {
+      "compile_rss_mib": 149,
+      "compile_seconds": 1.09,
+      "constraints": 789,
+      "main": "Cipher(6)"
+    },
+    "Poseidon(10)": {
+      "compile_rss_mib": 179,
+      "compile_seconds": 1.45,
+      "constraints": 459,
+      "main": "Poseidon(10)"
+    },
+    "Poseidon(11)": {
+      "compile_rss_mib": 172,
+      "compile_seconds": 1.23,
+      "constraints": 465,
+      "main": "Poseidon(11)"
+    },
+    "Poseidon(12)": {
+      "compile_rss_mib": 184,
+      "compile_seconds": 1.64,
+      "constraints": 504,
+      "main": "Poseidon(12)"
+    },
+    "Poseidon(13)": {
+      "compile_rss_mib": 196,
+      "compile_seconds": 2.01,
+      "constraints": 543,
+      "main": "Poseidon(13)"
+    },
+    "Poseidon(14)": {
+      "compile_rss_mib": 184,
+      "compile_seconds": 1.64,
+      "constraints": 537,
+      "main": "Poseidon(14)"
+    },
+    "Poseidon(15)": {
+      "compile_rss_mib": 196,
+      "compile_seconds": 1.73,
+      "constraints": 573,
+      "main": "Poseidon(15)"
+    },
+    "Poseidon(16)": {
+      "compile_rss_mib": 221,
+      "compile_seconds": 2.1,
+      "constraints": 609,
+      "main": "Poseidon(16)"
+    },
+    "Poseidon(2)": {
+      "compile_rss_mib": 145,
+      "compile_seconds": 0.86,
+      "constraints": 240,
+      "main": "Poseidon(2)"
+    },
+    "Poseidon(3)": {
+      "compile_rss_mib": 150,
+      "compile_seconds": 0.84,
+      "constraints": 261,
+      "main": "Poseidon(3)"
+    },
+    "Poseidon(4)": {
+      "compile_rss_mib": 154,
+      "compile_seconds": 1.24,
+      "constraints": 297,
+      "main": "Poseidon(4)"
+    },
+    "Poseidon(5)": {
+      "compile_rss_mib": 155,
+      "compile_seconds": 1.05,
+      "constraints": 321,
+      "main": "Poseidon(5)"
+    },
+    "Poseidon(6)": {
+      "compile_rss_mib": 159,
+      "compile_seconds": 1.16,
+      "constraints": 354,
+      "main": "Poseidon(6)"
+    },
+    "Poseidon(7)": {
+      "compile_rss_mib": 163,
+      "compile_seconds": 1.08,
+      "constraints": 381,
+      "main": "Poseidon(7)"
+    },
+    "Poseidon(8)": {
+      "compile_rss_mib": 167,
+      "compile_seconds": 1.21,
+      "constraints": 402,
+      "main": "Poseidon(8)"
+    },
+    "Poseidon(9)": {
+      "compile_rss_mib": 166,
+      "compile_seconds": 1.13,
+      "constraints": 417,
+      "main": "Poseidon(9)"
+    }
+  }
+}

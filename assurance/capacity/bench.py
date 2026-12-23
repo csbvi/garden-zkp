@@ -1,0 +1,417 @@
+"""Measure one synthetic settlement day under a real three-party proof.
+
+Everything here is disposable: synthetic accounts, a throwaway setup and three
+processes on one host. The circuit is a cost model, not a protocol circuit.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import signal
+import socket
+import statistics
+import subprocess
+from tempfile import TemporaryDirectory
+import threading
+from time import monotonic, sleep
+
+HERE = Path(__file__).resolve().parent
+MPC = ["--curve", "BN254", "--protocol", "REP3"]
+SHAPES = {"node": 0, "contributor": 1}
+CIPHERS = {"daily": 0, "cached": 1, "split": 9}
+LIMIT = 6 * 3600
+DEFAULTS = dict(members=3, slots=8, nodes=2, prior=2, deposits=8, forced=19, history=32,
+                cipher="cached", refresh=4, shape="node", packed=0)
+
+
+def cpus():
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+
+
+def modules():
+    return Path(shutil.which("circom2")).parent.parent
+
+
+def main_template(point):
+    code = CIPHERS[point["cipher"]]
+    lanes = point["members"] if code == 0 else point["refresh"]
+    return "Day({members},{slots},{nodes},{prior},{deposits},{forced},{history},{code},{lanes},{own},{packed})".format(
+        **point, code=code, lanes=lanes, own=SHAPES[point["shape"]])
+
+
+def run(work, *argv, stdin=None, output=None, reject=False):
+    """Run one child. Returns (seconds, peak MiB, CPU seconds, text)."""
+    start = monotonic()
+    with open(output or work / "log", "wb") as log:
+        child = subprocess.Popen(list(map(str, argv)), cwd=work, stdin=subprocess.PIPE,
+                                 stdout=log, stderr=subprocess.STDOUT if output is None else None)
+        if stdin:
+            child.stdin.write(stdin)
+        child.stdin.close()
+        _, status, usage = os.wait4(child.pid, 0)
+        child.returncode = os.waitstatus_to_exitcode(status)
+    text = "" if output else (work / "log").read_text(errors="replace")
+    if (child.returncode == 0) == reject:
+        raise RuntimeError(f"{argv[0]} {argv[1]} exited {child.returncode}: {text[-600:]}")
+    return (round(monotonic() - start, 2), peak(usage), round(usage.ru_utime + usage.ru_stime, 1), text)
+
+
+def peak(usage):
+    unit = 1 if platform.system() == "Darwin" else 1024
+    return round(usage.ru_maxrss * unit / 2**20)
+
+
+def sources(work, main):
+    for source in (modules() / "circomlib/circuits").glob("*.circom"):
+        shutil.copyfile(source, work / source.name)
+    shutil.copyfile(HERE / "day.circom", work / "day.circom")
+    (work / "main.circom").write_text(
+        f'pragma circom 2.2.0;\ninclude "day.circom";\ncomponent main = {main};\n')
+
+
+def compile_main(work, main, level=2):
+    sources(work, main)
+    seconds, rss, _, text = run(work, "circom2", "main.circom", "--r1cs", f"--O{level}")
+    count = {k: int(v) for k, v in re.findall(r"(non-linear|linear) constraints: (\d+)", text)}
+    return dict(constraints=count["non-linear"] + count["linear"], compile_seconds=seconds, compile_rss_mib=rss)
+
+
+def count(main):
+    with TemporaryDirectory(prefix="capacity-") as directory:
+        return dict(main=main, **compile_main(Path(directory), main))
+
+
+class Relay:
+    """Count frames between parties and optionally delay them, one hop each way."""
+
+    def __init__(self, delay=0.0):
+        self.delay = delay
+        self.bytes = [0, 0, 0]
+        self.frames = [0, 0, 0]
+        self.lock = threading.Lock()
+        self.open = []
+
+    def route(self, source, target, port):
+        listener = socket.create_server(("127.0.0.1", 0), backlog=16)
+        self.open.append(listener)
+        threading.Thread(target=self.accept, args=(listener, source, target, port), daemon=True).start()
+        return listener.getsockname()[1]
+
+    def accept(self, listener, source, target, port):
+        while True:
+            try:
+                near, _ = listener.accept()
+            except OSError:
+                return
+            while True:
+                try:
+                    far = socket.create_connection(("127.0.0.1", port))
+                    break
+                except OSError:
+                    sleep(0.05)
+            for sock in (near, far):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            for a, b, sender, skip in ((near, far, source, 16), (far, near, target, 0)):
+                threading.Thread(target=self.pump, args=(a, b, sender, skip), daemon=True).start()
+
+    def pump(self, a, b, sender, skip):
+        from queue import SimpleQueue
+        queue = SimpleQueue()
+        if self.delay:
+            threading.Thread(target=self.drain, args=(queue, b), daemon=True).start()
+        header, remaining, total, frames = b"", 0, 0, 0
+        try:
+            while data := a.recv(1 << 20):
+                if self.delay:
+                    queue.put((monotonic() + self.delay, data))
+                else:
+                    b.sendall(data)
+                total += len(data)
+                # Frames are an eight-byte length and a payload, after a hello.
+                at = min(skip, len(data))
+                skip -= at
+                while at < len(data):
+                    if remaining:
+                        step = min(remaining, len(data) - at)
+                        remaining -= step
+                    else:
+                        step = min(8 - len(header), len(data) - at)
+                        header += data[at:at+step]
+                        if len(header) == 8:
+                            remaining, header = int.from_bytes(header), b""
+                            frames += 1
+                    at += step
+        except OSError:
+            pass
+        with self.lock:
+            self.bytes[sender] += total
+            self.frames[sender] += frames
+        if self.delay:
+            queue.put(None)
+        else:
+            self.finish(b)
+
+    def drain(self, queue, b):
+        while item := queue.get():
+            due, data = item
+            if (wait := due - monotonic()) > 0:
+                sleep(wait)
+            try:
+                b.sendall(data)
+            except OSError:
+                return
+        self.finish(b)
+
+    @staticmethod
+    def finish(sock):
+        try:
+            sock.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    def close(self):
+        for listener in self.open:
+            listener.close()
+
+
+def network(work, relay):
+    held = [socket.create_server(("127.0.0.1", 0)) for _ in range(3)]
+    ports = [sock.getsockname()[1] for sock in held]
+    for sock in held:
+        sock.close()
+    for i in range(3):
+        text = f'[network]\nmy_id={i}\nbind_addr="127.0.0.1:{ports[i]}"\ntimeout="6h"\nmax_frame_length=2147483648\n'
+        for j in range(3):
+            # The lower party dials. Its view of the other goes through the relay.
+            port = relay.route(i, j, ports[j]) if relay and i < j else ports[j]
+            text += f'[[network.parties]]\nid={j}\ndns_name="127.0.0.1:{port}"\n'
+        (work / f"party{i}.toml").write_text(text)
+
+
+def three(work, stage, command, relay=None, env=None):
+    network(work, relay)
+    start = monotonic()
+    logs = [work / f"{stage}{i}.log" for i in range(3)]
+    jobs, seen = {}, {}
+    try:
+        for i in range(3):
+            with open(logs[i], "wb") as log:
+                child = subprocess.Popen(["co-circom", *command(i), "--config", f"party{i}.toml", *MPC], cwd=work,
+                                         stdout=log, stderr=subprocess.STDOUT,
+                                         env=dict(os.environ, RUST_LOG="info", NO_COLOR="1", **(env or {})))
+            jobs[child.pid] = (i, child)
+        while jobs:
+            pid, status, usage = os.wait4(-1, os.WNOHANG)
+            if not pid:
+                if monotonic() - start > LIMIT:
+                    raise TimeoutError(stage)
+                sleep(0.02)
+                continue
+            i, child = jobs.pop(pid)
+            child.returncode = os.waitstatus_to_exitcode(status)
+            if child.returncode:
+                reason = "killed, most likely out of memory" if child.returncode == -signal.SIGKILL else \
+                    f"exit {child.returncode}"
+                raise RuntimeError(f"{stage} party {i} {reason}: {logs[i].read_text(errors='replace')[-600:]}")
+            seen[i] = (peak(usage), usage.ru_utime + usage.ru_stime)
+    finally:
+        for _, child in jobs.values():
+            child.kill()
+            child.wait()
+    result = dict(seconds=round(monotonic() - start, 2), peak_rss_mib=max(v[0] for v in seen.values()),
+                  cpu_seconds_per_party=round(statistics.mean(v[1] for v in seen.values()), 1))
+    # The tool's own timer leaves out process start, circuit parsing and key loading.
+    took = [re.search(r"Generate (?:witness|proof) took ([\d.]+) ms", re.sub(r"\x1b\[[\d;]*m", "", log.read_text()))
+            for log in logs]
+    if all(took):
+        result["joint_seconds"] = round(max(float(m[1]) for m in took) / 1000, 2)
+    if relay:
+        sleep(0.3)
+        relay.close()
+        result.update(sent_bytes_per_party=relay.bytes, frames_per_party=relay.frames)
+    return result
+
+
+def witness(work, level, relay=None, env=None):
+    return three(work, "witness", lambda i: ["generate-witness", "--input", f"input.json.{i}.shared", "--out",
+                                             f"w{i}", "--circuit", "main.circom", f"-O{level}"], relay, env)
+
+
+def prove(work, relay=None):
+    return three(work, "proof", lambda i: ["generate-proof", "groth16", "--witness", f"w{i}", "--out",
+                                           f"proof{i}.json", "--zkey", "day.zkey", "--public-input",
+                                           f"public{i}.json"], relay)
+
+
+def setup(work, constraints, public):
+    power = (constraints + public).bit_length()
+    node = shutil.which("node")
+    options = [node, "--max-old-space-size=16000"]
+    cli = modules() / "snarkjs/build/cli.cjs"
+    start = monotonic()
+    run(work, *options, HERE / "ptau.cjs", modules(), power, cpus(), "phase1.ptau")
+    phase1 = round(monotonic() - start, 1)
+    _, rss, _, _ = run(work, *options, cli, "groth16", "setup", "main.r1cs", "phase1.ptau", "pre.zkey")
+    (work / "phase1.ptau").unlink()
+    run(work, *options, cli, "zkey", "contribute", "pre.zkey", "day.zkey", stdin=os.urandom(32).hex().encode() + b"\n")
+    (work / "pre.zkey").unlink()
+    run(work, *options, cli, "zkey", "export", "verificationkey", "day.zkey", "vk.json")
+    return dict(domain_power=power, phase1_seconds=phase1, setup_seconds=round(monotonic() - start, 1),
+                setup_rss_mib=rss, zkey_bytes=(work / "day.zkey").stat().st_size)
+
+
+def verify(work, expected):
+    """Check the statement, all three proofs, and that altered outputs fail."""
+    for i in range(3):
+        if json.loads((work / f"public{i}.json").read_text()) != expected:
+            raise RuntimeError("public words differ from the independent statement")
+        seconds, _, _, text = run(work, "snarkjs", "groth16", "verify", "vk.json", f"public{i}.json", f"proof{i}.json")
+        if "OK!" not in text:
+            raise RuntimeError("valid proof was rejected")
+    altered = sorted({0, 2 % len(expected), 8 % len(expected), len(expected) - 1})
+    for index in altered:
+        words = expected[:]
+        words[index] = str(int(words[index]) ^ 1)
+        (work / "altered.json").write_text(json.dumps(words))
+        text = run(work, "snarkjs", "groth16", "verify", "vk.json", "altered.json", "proof0.json", reject=True)[3]
+        if "OK!" in text:
+            raise RuntimeError("altered output was accepted")
+    return dict(verify_seconds=seconds, altered_outputs_rejected=len(altered))
+
+
+def measure(point, *, repeats=1, traffic=True, rtt_ms=(), slow_ranges=False, witness_only=False,
+            level=2, emit=lambda r: None):
+    point = dict(DEFAULTS, **point)
+    record = dict(point=point, repeats=repeats, simplification=level, network="loopback, one host", status="started")
+    try:
+        with TemporaryDirectory(prefix="capacity-") as directory:
+            work = Path(directory)
+            main = main_template(point)
+            record.update(main=main, **compile_main(work, main, level))
+            emit(record)
+            run(work, "node", HERE / "input.cjs", modules(), *(point[k] for k in (
+                "members", "slots", "nodes", "prior", "deposits", "forced", "history")), CIPHERS[point["cipher"]],
+                point["refresh"], SHAPES[point["shape"]], point["packed"], 401, output=work / "all.json")
+            data = json.loads((work / "all.json").read_text())
+            (work / "input.json").write_text(json.dumps(data["input"]))
+            expected = data["words"]
+            if not witness_only:
+                record["setup"] = setup(work, record["constraints"], len(expected))
+                emit(record)
+            seconds, rss, _, _ = run(work, "co-circom", "split-input", "--input", "input.json", "--out-dir", ".",
+                                     "--circuit", "main.circom", *MPC)
+            record.update(share_seconds=seconds, runs=[])
+            for _ in range(repeats):
+                trial = dict(witness=witness(work, level))
+                record["runs"].append(trial)
+                emit(record)
+                if not witness_only:
+                    trial["proof"] = prove(work)
+                    record.update(verify(work, expected), proof_bytes=(work / "proof0.json").stat().st_size,
+                                  public_bytes=(work / "public0.json").stat().st_size, public_inputs=len(expected))
+                    trial["daily_seconds"] = round(record["share_seconds"] + trial["witness"]["seconds"]
+                                                   + trial["proof"]["seconds"] + record["verify_seconds"], 1)
+                emit(record)
+            if slow_ranges:
+                record["witness_without_num2bits_path"] = witness(
+                    work, level, env={"CIRCOM_MPC_ACCELERATOR_NUM2BITS": "0"})
+            if traffic:
+                record["counted"] = dict(witness=witness(work, level, Relay()))
+                if not witness_only:
+                    record["counted"]["proof"] = prove(work, Relay())
+                emit(record)
+            for rtt in rtt_ms:
+                delayed = dict(rtt_ms=rtt, witness=witness(work, level, Relay(rtt / 2000)))
+                record.setdefault("delayed", []).append(delayed)
+                emit(record)
+                if not witness_only:
+                    delayed["proof"] = prove(work, Relay(rtt / 2000))
+                    verify(work, expected)
+                emit(record)
+            record["status"] = "complete"
+    except (RuntimeError, TimeoutError, KeyError) as error:
+        record.update(status="failed", error=str(error)[-900:])
+    emit(record)
+    return record
+
+
+def environment():
+    def first(path, pattern):
+        try:
+            return re.search(pattern, Path(path).read_text())[1].strip()
+        except (OSError, TypeError):
+            return None
+
+    def cgroup(name):
+        try:
+            group = first("/proc/self/cgroup", r"0::(.*)")
+            return next(v.read_text().strip() for v in (
+                p / name for p in [Path("/sys/fs/cgroup" + group), *Path("/sys/fs/cgroup" + group).parents])
+                if v.exists() and v.read_text().strip() not in ("max", "max 100000"))
+        except (OSError, StopIteration, TypeError):
+            return None
+    return dict(cpu=first("/proc/cpuinfo", r"model name\s*:\s*(.*)"), logical_cpus=os.cpu_count(),
+                usable_cpus=cpus(), cpu_quota=cgroup("cpu.max"),
+                memory_limit_bytes=cgroup("memory.max"), memory_high_bytes=cgroup("memory.high"),
+                host_memory_kib=first("/proc/meminfo", r"MemTotal:\s*(\d+)"),
+                swap_kib=first("/proc/meminfo", r"SwapTotal:\s*(\d+)"),
+                load_average=os.getloadavg(), kernel=platform.release(), python=platform.python_version(),
+                node=subprocess.check_output(["node", "--version"], text=True).strip(),
+                tools="co-circom 0.10.0, circom2 0.2.23, snarkjs 0.7.6, circomlib 2.0.5")
+
+
+def store(path, section, key, value):
+    data = json.loads(path.read_text()) if path.exists() else {}
+    data.setdefault(section, {})[key] = value
+    scratch = path.with_suffix(".tmp")
+    scratch.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    scratch.replace(path)
+    print(section, key, json.dumps(value, sort_keys=True), flush=True)
+
+
+def label(point):
+    changed = {k: v for k, v in point.items() if DEFAULTS[k] != v or k in ("members", "cipher")}
+    return " ".join(f"{k}={v}" for k, v in sorted(changed.items()))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("point", "count", "sweep"))
+    for name, value in DEFAULTS.items():
+        parser.add_argument("--" + name, type=type(value), default=value,
+                            choices={"cipher": CIPHERS, "shape": SHAPES}.get(name))
+    parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--rtt-ms", type=float, action="append", default=[])
+    parser.add_argument("--slow-ranges", action="store_true")
+    parser.add_argument("--no-traffic", action="store_true")
+    parser.add_argument("--witness-only", action="store_true")
+    parser.add_argument("--level", type=int, choices=(1, 2), default=2, help="compiler simplification level")
+    parser.add_argument("--jobs", type=int, default=2, help="parallel compiles while counting")
+    parser.add_argument("--plan", help="sweep steps to run, comma separated", default="parts,counts,cached:3:3:2,daily:3:1:2,cached:8:1:2")
+    parser.add_argument("--out", type=Path, default=Path("capacity-results.json"))
+    args = parser.parse_args()
+    args.out = args.out.resolve()
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    started = environment()
+    store(args.out, "environment", str(int(os.times().elapsed)), started)
+    point = {k: getattr(args, k) for k in DEFAULTS}
+    failed = False
+    if args.mode == "count":
+        store(args.out, "counts", label(point), count(main_template(point)))
+    elif args.mode == "point":
+        record = measure(point, repeats=args.repeats, traffic=not args.no_traffic, rtt_ms=args.rtt_ms,
+                         slow_ranges=args.slow_ranges, witness_only=args.witness_only, level=args.level,
+                         emit=lambda r: store(args.out, "timed", label(point), r))
+        failed = record["status"] != "complete"
+    else:
+        from plan import execute
+        failed = execute(args, store, label, count, measure, main_template)
+    raise SystemExit(int(failed))
+
+
+if __name__ == "__main__":
+    main()
