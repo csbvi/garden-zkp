@@ -1,15 +1,14 @@
 name: Capacity measurement
 
 on:
-  push:
-    branches: [assurance/capacity]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: capacity-${{ github.sha }}
-  cancel-in-progress: true
+  group: capacity-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   # The pinned prover against ordinary circom, value by value. Everything that

@@ -447,7 +447,7 @@ def setup(work, constraints, public):
     options = [node, "--max-old-space-size=32000"]
     cli = modules() / "snarkjs/build/cli.cjs"
     start = monotonic()
-    run(work, *options, HERE / "ptau.cjs", modules(), power, cpus(), "phase1.ptau")
+    run(work, *options, HERE.parents[1] / "circuits/setup.cjs", modules(), power, cpus(), "phase1.ptau")
     phase1 = round(monotonic() - start, 1)
     _, rss, _, _ = run(work, *options, cli, "groth16", "setup", "main.r1cs", "phase1.ptau", "pre.zkey")
     (work / "phase1.ptau").unlink()

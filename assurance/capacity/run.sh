@@ -5,13 +5,18 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-export RUNNER_TEMP="$scratch" GITHUB_PATH="$scratch/path" TMPDIR="$scratch/tmp"
-mkdir -p "$TMPDIR" "$scratch/npm"
-bash scripts/ci-tools.sh proof
-curl --fail --silent --show-error --location --retry 3 \
-    https://github.com/iden3/circom/releases/download/v2.2.3/circom-linux-amd64 -o "$scratch/bin/circom"
-echo "85342c7ff332d948df7c0c50ecf201e6129349aef550ce873f3c811b79fe53a3  $scratch/bin/circom" | sha256sum --check -
+export TMPDIR="$scratch/tmp"
+mkdir "$TMPDIR" "$scratch/bin" "$scratch/npm"
+download() {
+    curl --fail --silent --show-error --location --retry 3 "https://github.com/$1" -o "$scratch/$2"
+    echo "$3  $scratch/$2" | sha256sum --check -
+}
+download iden3/circom/releases/download/v2.2.3/circom-linux-amd64 bin/circom \
+    85342c7ff332d948df7c0c50ecf201e6129349aef550ce873f3c811b79fe53a3
 chmod +x "$scratch/bin/circom"
+download TaceoLabs/co-snarks/releases/download/co-circom-v0.10.0/co-circom-x86_64-unknown-linux-gnu.tar.gz co-circom.tar.gz \
+    9faa61f45d5bf94d64d4221a5614df6b60bcca89c85c9a961955211bfbd3c4e1
+tar -xzf "$scratch/co-circom.tar.gz" -C "$scratch/bin"
 # `CAPACITY_BIN` keeps the two built programs between jobs of one run.
 if [[ -n "${CAPACITY_BIN:-}" && -x "$CAPACITY_BIN/check" ]]; then
     cp "$CAPACITY_BIN/joint" "$CAPACITY_BIN/check" "$scratch/bin/"
@@ -35,7 +40,7 @@ elif [[ " $* " =~ " library "|^" check "|^" rounds " ]]; then
     fi
     rm -rf -- "$scratch/prover"
 fi
-cp proof/package.json proof/package-lock.json "$scratch/npm/"
+cp circuits/package.json circuits/package-lock.json "$scratch/npm/"
 npm ci --ignore-scripts --silent --prefix "$scratch/npm"
-export PATH="$scratch/npm/node_modules/.bin:$(paste -sd: "$GITHUB_PATH"):$PATH"
+export PATH="$scratch/npm/node_modules/.bin:$scratch/bin:$PATH"
 python3 -Bu assurance/capacity/bench.py "$@"

@@ -486,6 +486,726 @@
       "main": "Digest(45)"
     }
   },
+  "rounds": {
+    "cipher=cached deposits=1 members=3 prior=1 refresh=1 slots=1 rtt_ms=1": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops": 131912,
+      "hops_batched": 7706,
+      "hops_in_order": 131894,
+      "joint_wrong": 0,
+      "largest_batch": 1011,
+      "main": "Day(3,1,2,1,1,19,32,1,1,0,0)",
+      "messages": 133981,
+      "operations": {
+        "assert": 1968,
+        "bits": 111,
+        "equal": 1986,
+        "int_div": 7,
+        "inverse": 1899,
+        "mul": 81916,
+        "shift": 42
+      },
+      "plain_wrong": 0,
+      "runs": [
+        {
+          "one_way_ms": 0.0,
+          "seconds": 6.446242978
+        },
+        {
+          "one_way_ms": 0.5,
+          "seconds": 71.106059233
+        }
+      ],
+      "same": true,
+      "sent_bytes": 169805485,
+      "values": 85959
+    },
+    "cipher=cached deposits=1 members=3 prior=1 refresh=1 slots=1 rtt_ms=20": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops": 131909,
+      "hops_batched": 7706,
+      "hops_in_order": 131894,
+      "joint_wrong": 0,
+      "largest_batch": 1011,
+      "main": "Day(3,1,2,1,1,19,32,1,1,0,0)",
+      "messages": 133981,
+      "operations": {
+        "assert": 1968,
+        "bits": 111,
+        "equal": 1986,
+        "int_div": 7,
+        "inverse": 1899,
+        "mul": 81916,
+        "shift": 42
+      },
+      "plain_wrong": 0,
+      "runs": [
+        {
+          "one_way_ms": 0.0,
+          "seconds": 6.276497319
+        },
+        {
+          "one_way_ms": 10.0,
+          "seconds": 1324.218184233
+        }
+      ],
+      "same": true,
+      "sent_bytes": 169805475,
+      "values": 85959
+    },
+    "cipher=cached members=128 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops_batched": 8706,
+      "hops_in_order": 2481979,
+      "largest_batch": 42067,
+      "operations": {
+        "assert": 13086,
+        "bits": 12342,
+        "equal": 14218,
+        "int_div": 98,
+        "inverse": 13744,
+        "mul": 2060949,
+        "shift": 6848
+      },
+      "values": 6312920
+    },
+    "cipher=cached members=16 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "hops_batched": 8314,
+      "hops_in_order": 845522,
+      "largest_batch": 6251,
+      "operations": {
+        "assert": 13086,
+        "bits": 2150,
+        "equal": 13322,
+        "int_div": 98,
+        "inverse": 12848,
+        "mul": 502556,
+        "shift": 1024
+      },
+      "values": 1396701
+    },
+    "cipher=cached members=32 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops_batched": 8510,
+      "hops_in_order": 1083336,
+      "largest_batch": 11355,
+      "operations": {
+        "assert": 13086,
+        "bits": 3606,
+        "equal": 13450,
+        "int_div": 98,
+        "inverse": 12976,
+        "mul": 729218,
+        "shift": 1856
+      },
+      "values": 2109644
+    },
+    "cipher=cached members=4 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops": 664892,
+      "hops_batched": 8118,
+      "hops_in_order": 661648,
+      "joint_wrong": 0,
+      "largest_batch": 5875,
+      "main": "Day(4,8,8,2,8,19,32,1,4,1,1)",
+      "messages": 676220,
+      "operations": {
+        "assert": 13086,
+        "bits": 1058,
+        "equal": 13226,
+        "int_div": 98,
+        "inverse": 12752,
+        "mul": 327046,
+        "shift": 400
+      },
+      "plain_wrong": 0,
+      "runs": [
+        {
+          "one_way_ms": 0.0,
+          "seconds": 43.411227649
+        }
+      ],
+      "same": true,
+      "sent_bytes": 1356668619,
+      "values": 370879
+    },
+    "cipher=cached members=64 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "hops_batched": 8510,
+      "hops_in_order": 1549794,
+      "largest_batch": 21779,
+      "operations": {
+        "assert": 13086,
+        "bits": 6518,
+        "equal": 13706,
+        "int_div": 98,
+        "inverse": 13232,
+        "mul": 1173372,
+        "shift": 3520
+      },
+      "values": 3511946
+    },
+    "cipher=cached members=8 nodes=8 packed=1 shape=contributor": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "hops": 726029,
+      "hops_batched": 8118,
+      "hops_in_order": 723276,
+      "joint_wrong": 0,
+      "largest_batch": 5233,
+      "main": "Day(8,8,8,2,8,19,32,1,4,1,1)",
+      "messages": 738628,
+      "operations": {
+        "assert": 13086,
+        "bits": 1422,
+        "equal": 13258,
+        "int_div": 98,
+        "inverse": 12784,
+        "mul": 385886,
+        "shift": 608
+      },
+      "plain_wrong": 0,
+      "runs": [
+        {
+          "one_way_ms": 0.0,
+          "seconds": 46.601357896
+        }
+      ],
+      "same": true,
+      "sent_bytes": 1387864194,
+      "values": 452578
+    }
+  },
+  "timed": {
+    "cipher=cached deposits=1 members=3 prior=1 refresh=1 slots=1 engine=command": {
+      "altered_outputs_rejected": 1,
+      "compile_host_peak_mib": 979,
+      "compile_rss_mib": 1119,
+      "compile_seconds": 11.31,
+      "constraints": 85849,
+      "counted": {
+        "proof": {
+          "cpu_seconds_per_party": 5.9,
+          "frames_per_party": [
+            9,
+            9,
+            9
+          ],
+          "joint_seconds": 4.3,
+          "peak_rss_mib": 319,
+          "seconds": 4.52,
+          "sent_bytes_per_party": [
+            848,
+            848,
+            784
+          ]
+        },
+        "witness": {
+          "cpu_seconds_per_party": 26.7,
+          "frames_per_party": [
+            125571,
+            133883,
+            133981
+          ],
+          "joint_seconds": 10.73,
+          "peak_rss_mib": 1069,
+          "seconds": 28.21,
+          "sent_bytes_per_party": [
+            6648140,
+            170876603,
+            40763848
+          ]
+        }
+      },
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "delayed": [
+        {
+          "proof": {
+            "cpu_seconds_per_party": 5.9,
+            "frames_per_party": [
+              9,
+              9,
+              9
+            ],
+            "joint_seconds": 4.32,
+            "peak_rss_mib": 307,
+            "seconds": 4.57,
+            "sent_bytes_per_party": [
+              848,
+              848,
+              784
+            ]
+          },
+          "rtt_ms": 1.0,
+          "witness": {
+            "cpu_seconds_per_party": 27.2,
+            "frames_per_party": [
+              125571,
+              133883,
+              133981
+            ],
+            "joint_seconds": 86.51,
+            "peak_rss_mib": 1068,
+            "seconds": 104.51,
+            "sent_bytes_per_party": [
+              6648186,
+              170876622,
+              40763794
+            ]
+          }
+        }
+      ],
+      "engine": "command",
+      "inputs": 276,
+      "main": "Day(3,1,2,1,1,19,32,1,1,0,0)",
+      "network": "loopback, one host",
+      "point": {
+        "cipher": "cached",
+        "deposits": 1,
+        "forced": 19,
+        "history": 32,
+        "members": 3,
+        "nodes": 2,
+        "packed": 0,
+        "prior": 1,
+        "refresh": 1,
+        "shape": "node",
+        "slots": 1
+      },
+      "proof_bytes": 722,
+      "public_bytes": 81,
+      "public_inputs": 1,
+      "repeats": 1,
+      "runs": [
+        {
+          "daily_seconds": 31.6,
+          "proof": {
+            "cpu_seconds_per_party": 5.9,
+            "joint_seconds": 4.31,
+            "peak_rss_mib": 310,
+            "seconds": 4.6
+          },
+          "witness": {
+            "cpu_seconds_per_party": 27.3,
+            "joint_seconds": 7.89,
+            "peak_rss_mib": 1067,
+            "seconds": 26.53
+          }
+        }
+      ],
+      "setup": {
+        "domain_power": 17,
+        "host_peak_mib": 838,
+        "phase1_seconds": 18.5,
+        "setup_rss_mib": 1124,
+        "setup_seconds": 201.3,
+        "zkey_bytes": 84481416
+      },
+      "share_seconds": 0.16,
+      "simplification": 2,
+      "status": "complete",
+      "verify_seconds": 0.27,
+      "witness_without_num2bits_path": {
+        "cpu_seconds_per_party": 41.5,
+        "joint_seconds": 30.66,
+        "peak_rss_mib": 1069,
+        "seconds": 49.12
+      }
+    },
+    "cipher=cached deposits=1 members=3 prior=1 refresh=1 slots=1 engine=library": {
+      "altered_outputs_rejected": 1,
+      "compile_host_peak_mib": 1033,
+      "compile_rss_mib": 1115,
+      "compile_seconds": 11.62,
+      "constraints": 85849,
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "delayed": [
+        {
+          "proof": {
+            "cpu_seconds_all_parties": 15.6,
+            "host_peak_mib": 441,
+            "joint_seconds": 3.92,
+            "load_seconds": 0.13,
+            "messages_per_party": [
+              9,
+              9,
+              9
+            ],
+            "peak_rss_mib_all_parties": 453,
+            "seconds": 4.14,
+            "sent_bytes_per_party": [
+              784,
+              816,
+              784
+            ]
+          },
+          "rtt_ms": 1.0,
+          "witness": {
+            "cpu_seconds_all_parties": 20.2,
+            "host_peak_mib": 386,
+            "joint_seconds": 83.36,
+            "load_seconds": 0.06,
+            "messages_per_party": [
+              125571,
+              133883,
+              133981
+            ],
+            "peak_rss_mib_all_parties": 518,
+            "seconds": 83.54,
+            "sent_bytes_per_party": [
+              6648104,
+              170876615,
+              40763782
+            ]
+          }
+        },
+        {
+          "proof": {
+            "cpu_seconds_all_parties": 15.3,
+            "host_peak_mib": 443,
+            "joint_seconds": 3.93,
+            "load_seconds": 0.15,
+            "messages_per_party": [
+              9,
+              9,
+              9
+            ],
+            "peak_rss_mib_all_parties": 419,
+            "seconds": 4.35,
+            "sent_bytes_per_party": [
+              784,
+              816,
+              784
+            ]
+          },
+          "rtt_ms": 20.0,
+          "witness": {
+            "cpu_seconds_all_parties": 30.3,
+            "host_peak_mib": 462,
+            "joint_seconds": 1347.09,
+            "load_seconds": 0.07,
+            "messages_per_party": [
+              125571,
+              133883,
+              133981
+            ],
+            "peak_rss_mib_all_parties": 518,
+            "seconds": 1347.42,
+            "sent_bytes_per_party": [
+              6648112,
+              170876576,
+              40763818
+            ]
+          }
+        }
+      ],
+      "engine": "library",
+      "inputs": 276,
+      "main": "Day(3,1,2,1,1,19,32,1,1,0,0)",
+      "network": "loopback, one host",
+      "point": {
+        "cipher": "cached",
+        "deposits": 1,
+        "forced": 19,
+        "history": 32,
+        "members": 3,
+        "nodes": 2,
+        "packed": 0,
+        "prior": 1,
+        "refresh": 1,
+        "shape": "node",
+        "slots": 1
+      },
+      "proof_bytes": 720,
+      "prover_compile": {
+        "bytes": 35073875,
+        "host_peak_mib": 870,
+        "rss_mib": 1065,
+        "seconds": 11.89
+      },
+      "public_bytes": 81,
+      "public_inputs": 1,
+      "repeats": 1,
+      "runs": [
+        {
+          "daily_seconds": 12.5,
+          "proof": {
+            "cpu_seconds_all_parties": 15.4,
+            "host_peak_mib": 348,
+            "joint_seconds": 3.87,
+            "load_seconds": 0.12,
+            "messages_per_party": [
+              9,
+              9,
+              9
+            ],
+            "peak_rss_mib_all_parties": 411,
+            "seconds": 4.06,
+            "sent_bytes_per_party": [
+              784,
+              816,
+              784
+            ]
+          },
+          "witness": {
+            "cpu_seconds_all_parties": 18.4,
+            "host_peak_mib": 318,
+            "joint_seconds": 7.85,
+            "load_seconds": 0.06,
+            "messages_per_party": [
+              125571,
+              133883,
+              133981
+            ],
+            "peak_rss_mib_all_parties": 518,
+            "seconds": 7.96,
+            "sent_bytes_per_party": [
+              6648099,
+              170876536,
+              40763801
+            ]
+          }
+        }
+      ],
+      "setup": {
+        "domain_power": 17,
+        "host_peak_mib": 870,
+        "phase1_seconds": 20.0,
+        "setup_rss_mib": 1106,
+        "setup_seconds": 167.4,
+        "zkey_bytes": 84481416
+      },
+      "share_seconds": 0.17,
+      "simplification": 2,
+      "status": "complete",
+      "verify_seconds": 0.26
+    },
+    "cipher=cached members=128 nodes=8 packed=1 shape=contributor": {
+      "altered_outputs_rejected": 1,
+      "compile_host_peak_mib": 17949,
+      "compile_rss_mib": 14989,
+      "compile_seconds": 588.45,
+      "constraints": 2814582,
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "engine": "library",
+      "inputs": 6271,
+      "main": "Day(128,8,8,2,8,19,32,1,4,1,1)",
+      "network": "loopback, one host",
+      "point": {
+        "cipher": "cached",
+        "deposits": 8,
+        "forced": 19,
+        "history": 32,
+        "members": 128,
+        "nodes": 8,
+        "packed": 1,
+        "prior": 2,
+        "refresh": 4,
+        "shape": "contributor",
+        "slots": 8
+      },
+      "proof_bytes": 725,
+      "public_bytes": 81,
+      "public_inputs": 1,
+      "repeats": 1,
+      "runs": [
+        {
+          "proof": {
+            "cpu_seconds_all_parties": 721.8,
+            "host_peak_mib": 9178,
+            "joint_seconds": 190.11,
+            "load_seconds": 5.87,
+            "messages_per_party": [
+              10,
+              10,
+              10
+            ],
+            "peak_rss_mib_all_parties": 8991,
+            "seconds": 197.43,
+            "sent_bytes_per_party": [
+              89972352,
+              89972384,
+              89972352
+            ]
+          },
+          "proof_apart": {
+            "cpu_seconds_per_party": 263.2,
+            "peak_rss_mib": 5543,
+            "seconds": 262.85
+          },
+          "witness": {
+            "compile_seconds": 559.73,
+            "rss_mib": 768,
+            "seconds": 9.82,
+            "source": "ordinary circom in the clear, then split into shares",
+            "split_seconds": 13.0
+          }
+        }
+      ],
+      "setup": {
+        "domain_power": 22,
+        "host_peak_mib": 33597,
+        "phase1_seconds": 701.7,
+        "setup_rss_mib": 14949,
+        "setup_seconds": 12414.2,
+        "zkey_bytes": 2936078728
+      },
+      "share_seconds": 0,
+      "simplification": 2,
+      "status": "complete",
+      "verify_seconds": 0.38
+    },
+    "cipher=cached members=32 nodes=8 packed=1 shape=contributor": {
+      "altered_outputs_rejected": 1,
+      "compile_host_peak_mib": 5327,
+      "compile_rss_mib": 5642,
+      "compile_seconds": 122.54,
+      "constraints": 933229,
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "engine": "library",
+      "inputs": 2583,
+      "main": "Day(32,8,8,2,8,19,32,1,4,1,1)",
+      "network": "loopback, one host",
+      "point": {
+        "cipher": "cached",
+        "deposits": 8,
+        "forced": 19,
+        "history": 32,
+        "members": 32,
+        "nodes": 8,
+        "packed": 1,
+        "prior": 2,
+        "refresh": 4,
+        "shape": "contributor",
+        "slots": 8
+      },
+      "proof_bytes": 724,
+      "public_bytes": 81,
+      "public_inputs": 1,
+      "repeats": 1,
+      "runs": [
+        {
+          "proof": {
+            "cpu_seconds_all_parties": 188.2,
+            "host_peak_mib": 3072,
+            "joint_seconds": 48.86,
+            "load_seconds": 1.72,
+            "messages_per_party": [
+              10,
+              10,
+              10
+            ],
+            "peak_rss_mib_all_parties": 2879,
+            "seconds": 51.0,
+            "sent_bytes_per_party": [
+              29850720,
+              29850752,
+              29850720
+            ]
+          },
+          "proof_apart": {
+            "cpu_seconds_per_party": 68.4,
+            "peak_rss_mib": 2462,
+            "seconds": 53.12
+          },
+          "witness": {
+            "compile_seconds": 120.26,
+            "rss_mib": 378,
+            "seconds": 3.14,
+            "source": "ordinary circom in the clear, then split into shares",
+            "split_seconds": 3.24
+          }
+        }
+      ],
+      "setup": {
+        "domain_power": 20,
+        "host_peak_mib": 7284,
+        "phase1_seconds": 145.5,
+        "setup_rss_mib": 7556,
+        "setup_seconds": 2419.5,
+        "zkey_bytes": 873832624
+      },
+      "share_seconds": 0,
+      "simplification": 2,
+      "status": "complete",
+      "verify_seconds": 0.31
+    },
+    "cipher=cached members=64 nodes=8 packed=1 shape=contributor": {
+      "altered_outputs_rejected": 1,
+      "compile_host_peak_mib": 9240,
+      "compile_rss_mib": 9494,
+      "compile_seconds": 169.26,
+      "constraints": 1560606,
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "engine": "library",
+      "inputs": 3815,
+      "main": "Day(64,8,8,2,8,19,32,1,4,1,1)",
+      "network": "loopback, one host",
+      "point": {
+        "cipher": "cached",
+        "deposits": 8,
+        "forced": 19,
+        "history": 32,
+        "members": 64,
+        "nodes": 8,
+        "packed": 1,
+        "prior": 2,
+        "refresh": 4,
+        "shape": "contributor",
+        "slots": 8
+      },
+      "proof_bytes": 723,
+      "public_bytes": 81,
+      "public_inputs": 1,
+      "repeats": 1,
+      "runs": [
+        {
+          "proof": {
+            "cpu_seconds_all_parties": 246.8,
+            "host_peak_mib": 4943,
+            "joint_seconds": 63.75,
+            "load_seconds": 2.28,
+            "messages_per_party": [
+              10,
+              10,
+              10
+            ],
+            "peak_rss_mib_all_parties": 4862,
+            "seconds": 66.69,
+            "sent_bytes_per_party": [
+              49899648,
+              49899680,
+              49899648
+            ]
+          },
+          "proof_apart": {
+            "cpu_seconds_per_party": 90.8,
+            "peak_rss_mib": 3669,
+            "seconds": 71.72
+          },
+          "witness": {
+            "compile_seconds": 163.76,
+            "rss_mib": 529,
+            "seconds": 4.72,
+            "source": "ordinary circom in the clear, then split into shares",
+            "split_seconds": 4.35
+          }
+        }
+      ],
+      "setup": {
+        "domain_power": 21,
+        "host_peak_mib": 13059,
+        "phase1_seconds": 250.7,
+        "setup_rss_mib": 13205,
+        "setup_seconds": 3373.6,
+        "zkey_bytes": 1549075104
+      },
+      "share_seconds": 0,
+      "simplification": 2,
+      "status": "complete",
+      "verify_seconds": 0.24
+    }
+  },
   "widths": {
     "Cipher(3)": {
       "compile_rss_mib": 149,
