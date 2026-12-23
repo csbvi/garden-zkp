@@ -1,0 +1,117 @@
+[
+  {
+    "type": "impl",
+    "name": "Router",
+    "interface_name": "sepolia_asset::router::IRouter"
+  },
+  {
+    "type": "struct",
+    "name": "core::integer::u256",
+    "members": [
+      {
+        "name": "low",
+        "type": "core::integer::u128"
+      },
+      {
+        "name": "high",
+        "type": "core::integer::u128"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<core::felt252>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<core::felt252>"
+      }
+    ]
+  },
+  {
+    "type": "enum",
+    "name": "core::bool",
+    "variants": [
+      {
+        "name": "False",
+        "type": "()"
+      },
+      {
+        "name": "True",
+        "type": "()"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "sepolia_asset::router::IRouter",
+    "items": [
+      {
+        "type": "function",
+        "name": "verify",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "statement",
+            "type": "core::integer::u256"
+          },
+          {
+            "name": "proof",
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::bool"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "verifier",
+        "inputs": [
+          {
+            "name": "kind",
+            "type": "core::integer::u8"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::starknet::class_hash::ClassHash"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<core::starknet::class_hash::ClassHash>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<core::starknet::class_hash::ClassHash>"
+      }
+    ]
+  },
+  {
+    "type": "constructor",
+    "name": "constructor",
+    "inputs": [
+      {
+        "name": "circuits",
+        "type": "core::array::Span::<core::starknet::class_hash::ClassHash>"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "sepolia_asset::router::ProofRouter::Event",
+    "kind": "enum",
+    "variants": []
+  }
+]

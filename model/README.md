@@ -48,4 +48,3 @@ After every change the rules check that the total equals all cash, LP, unpaid gr
 
 The model does not follow the clock, except for vesting and the funding of corrections. Its caller chooses when to lock, close and freeze, and which queue entries a close takes. Deposits before a close, token balances and roles belong to the vault contract.
 
-`fixtures/` belongs to the earlier local profile. Its proof and recovery tests still read those files.
