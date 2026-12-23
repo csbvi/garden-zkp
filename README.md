@@ -4,12 +4,13 @@ Garden ZKP is an experimental Cairo vault for a fixed-supply test token. Only [T
 
 ## What to run
 
-[GitHub Actions](.github/workflows/protocol.yml) runs the local checks on GitHub-hosted Ubuntu runners. Use the same tool versions when comparing results. The [experimental profile](protocol/local-v1.json) fixes the clock, capacity, test policy and order of public inputs. The [close vector](protocol/close-vector.json) exercises serialization with sentinel values. It cannot authorize a payment.
+[GitHub Actions](.github/workflows/protocol.yml) runs the local checks on GitHub-hosted Ubuntu runners. Use the same tool versions when comparing results. The slower joint proof tests run only when their code or the contracts change. The [experimental profile](protocol/local-v1.json) fixes the clock, capacity, test policy and order of public inputs. The [close vector](protocol/close-vector.json) exercises serialization with sentinel values. It cannot authorize a payment.
 
 | Component | What the local checks exercise |
 | --- | --- |
 | [Rust model](model/README.md) | Two scales, timed grants, receipt import, opening ownership, carry, corrections, tickets and frozen exits. |
 | [Independent checks](assurance/README.md) | A separate Python calculation of every trace field, rate sweep, queue load and hostile encodings. |
+| [Version 1](protocol/v1/README.md) | The specification being implemented. The code in this repository still follows the earlier local profile. |
 | [Cairo contracts](protocol/contracts.md) | One custody writer and a separate checkpoint consumer. The [joint entry test](proof/settlement.cairo) uses a generated verifier. The [frozen grant test](proof/claim_test.cairo) verifies an entry, delayed award and two test-token payments on one vault. Other custody tests intercept verifier calls. |
 | [Signed records](integration/README.md) | Synthetic offers, evidence, scores, private instructions, persistence and two independent readers. |
 | [Offline exit](recovery/README.md) | Padded encrypted bulletins, recovery after loss of the processors, late awards, key rotation and one-time simulated payments. |
