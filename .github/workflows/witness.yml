@@ -35,13 +35,18 @@ jobs:
       - run: cargo +1.96.0 clippy --locked --all-targets -- -D warnings
       - run: cargo +1.96.0 test --locked
 
-  # One day with 128 members: three operators on this host, 20 ms and 100 Mbit/s
-  # apart. By hand, and once from the branch that adds it.
+  # One day: three operators on this host, 20 ms and 100 Mbit/s apart. By hand,
+  # and once from the branch that adds it. Planning a day with 128 members takes
+  # more memory than this host has.
   day:
     needs: check
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/operators/batched-witness'
+    strategy:
+      fail-fast: false
+      matrix:
+        members: [32, 64]
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -95,6 +100,6 @@ jobs:
       - name: Plan the full day and compute it with ordinary circom
         run: |
           python3 -u operator/witness/day.py prepare "$RUNNER_TEMP/day" capacity/assurance/capacity \
-              --members 128 --shape contributor --nodes 8 --packed 1
+              --members ${{ matrix.members }} --shape contributor --nodes 8 --packed 1
       - name: Time three operators on the full day
         run: sudo env "PATH=$PATH" python3 -u operator/witness/day.py measure "$RUNNER_TEMP/day"
