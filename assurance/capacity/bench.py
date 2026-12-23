@@ -98,9 +98,11 @@ def peak(usage):
 def sources(work, main):
     for source in (modules() / "circomlib/circuits").glob("*.circom"):
         shutil.copyfile(source, work / source.name)
-    shutil.copyfile(HERE / "day.circom", work / "day.circom")
+    for name in ("day", "faults"):
+        shutil.copyfile(HERE / f"{name}.circom", work / f"{name}.circom")
+    name = "day" if main.startswith("Day(") else "faults"
     (work / "main.circom").write_text(
-        f'pragma circom 2.2.0;\ninclude "day.circom";\ncomponent main = {main};\n')
+        f'pragma circom 2.2.0;\ninclude "{name}.circom";\ncomponent main = {main};\n')
 
 
 def compile_main(work, main, level=2):
@@ -134,6 +136,77 @@ def check_inputs(given, declared):
     if total != declared:
         raise RuntimeError(f"the circuit takes {declared} input values and {total} were given")
     return {name: bare(value) for name, value in given.items()}
+
+
+SMALL = {"a": "3"}
+GRID = {"a": [["1", "2"], ["3", "4"], ["5", "6"]]}
+# Circuits the pinned prover handles, and the smallest ones it does not.
+FORMS = [("Gap(1)", SMALL, True), ("Gap(2)", SMALL, False),
+         ("GapAtEnd(1)", SMALL, True), ("GapAtEnd(2)", SMALL, False),
+         ("Unlike(2)", GRID, True), ("Unlike(1)", GRID, False),
+         ("UnlikeSingle(1)", SMALL, True), ("UnlikeSingle(2)", SMALL, False)]
+SMALL_DAYS = [dict(members=3, slots=1, prior=1, deposits=1, refresh=1),
+              dict(members=4, slots=2, nodes=8, deposits=2, forced=4, refresh=2, shape="contributor", packed=1)]
+
+
+def day_inputs(work, point):
+    run(work, "node", HERE / "input.cjs", modules(), *(point[k] for k in (
+        "members", "slots", "nodes", "prior", "deposits", "forced", "history")), CIPHERS[point["cipher"]],
+        point["refresh"], SHAPES[point["shape"]], point["packed"], 401, output=work / "all.json")
+    data = json.loads((work / "all.json").read_text())
+    (work / "all.json").unlink()
+    return data["input"], data["words"]
+
+
+def same_values(work, main, given, delays=()):
+    """Compare the prover with ordinary circom on every value of the witness.
+
+    Returns what `check.rs` found, or how it stopped. The first value that
+    differs is given by its name in the circuit.
+    """
+    run(work, compiler(), "main.circom", "--wasm", "--sym", "--O2")
+    (work / "input.json").write_text(json.dumps(given))
+    run(work, "snarkjs", "wtns", "calculate", "main_js/main.wasm", "input.json", "w.wtns")
+    run(work, "snarkjs", "wtns", "export", "json", "w.wtns", "w.json")
+    child = subprocess.run(["check", "main.circom", "2", "input.json", "w.json", *map(str, delays)], cwd=work,
+                           capture_output=True, text=True)
+    rows = [line for line in child.stdout.splitlines() if line.startswith("{")]
+    found = json.loads(rows[-1]) if rows else dict(stopped=child.stderr.strip()[-300:])
+    for key in [k for k in found if k.endswith("first_wrong")]:
+        names = (line.split(",", 3) for line in (work / "main.sym").read_text().splitlines())
+        found[key] = next((name for _, at, _, name in names if int(at) == found[key]), found[key])
+    return dict(main=main, same=child.returncode == 0, **found)
+
+
+def check_prover(emit):
+    """Everything a long run relies on, in about a minute.
+
+    The pinned prover must compute both small days as ordinary circom does, must
+    still fail on the known faults, and must make one proof that verifies.
+    """
+    good = True
+    for main, given, sound in FORMS + [(main_template(p), p, True) for p in (dict(DEFAULTS, **d) for d in SMALL_DAYS)]:
+        with TemporaryDirectory(prefix="capacity-") as directory:
+            work = Path(directory)
+            sources(work, main)
+            if "members" in given:
+                given = day_inputs(work, given)[0]
+            found = dict(same_values(work, main, given), expected_same=sound)
+            good &= found["same"] == sound
+            emit(main, found)
+    with TemporaryDirectory(prefix="capacity-") as directory:
+        work, main = Path(directory), "Unlike(2)"
+        made = compile_main(work, main)
+        (work / "input.json").write_text(json.dumps(GRID))
+        certificates(work)
+        run(work, "joint", "compile", "main.circom", 2, "day.compiled")
+        run(work, "co-circom", "split-input", "--input", "input.json", "--out-dir", ".", "--circuit", "main.circom", *MPC)
+        witness(work, 2, engine="library")
+        setup(work, made["constraints"], 1)
+        prove(work, engine="library")
+        squares = [(2 * k + 1) ** 4 for k in range(3)]
+        emit("proof", dict(main=main, **verify(work, [str(squares[2] + 10 * squares[1] + 100 * squares[0])])))
+    return good
 
 
 def count(main):
@@ -264,15 +337,15 @@ def network(work, relay, encrypted=False):
         (work / f"party{i}.toml").write_text(text)
 
 
-def three(work, stage, command, relay=None, env=None):
-    network(work, relay)
+def three(work, stage, command, relay=None, env=None, encrypted=False):
+    network(work, relay, encrypted)
     start = monotonic()
     logs = [work / f"{stage}{i}.log" for i in range(3)]
     jobs, seen = {}, {}
     try:
         for i in range(3):
             with open(logs[i], "wb") as log:
-                child = subprocess.Popen(["co-circom", *command(i), "--config", f"party{i}.toml", *MPC], cwd=work,
+                child = subprocess.Popen(command(i), cwd=work,
                                          stdout=log, stderr=subprocess.STDOUT,
                                          env=dict(os.environ, RUST_LOG="info", NO_COLOR="1", **(env or {})))
             jobs[child.pid] = (i, child)
@@ -324,19 +397,48 @@ def together(work, relay, *argv):
                 messages_per_party=[v["messages"] for v in told["operators"]])
 
 
+def released(i, *argv):
+    return ["co-circom", *map(str, argv), "--config", f"party{i}.toml", *MPC]
+
+
+def ordinary_witness(work):
+    """Stand-in for the joint witness, to time the proof alone.
+
+    One process computes the witness in the clear with ordinary circom and then
+    splits it into the same shares. No operator may do this in a real run.
+    """
+    result = dict(source="ordinary circom in the clear, then split into shares")
+    result["compile_seconds"] = run(work, compiler(), "main.circom", "--wasm", "--O2")[0]
+    result["seconds"], result["rss_mib"], _, _ = run(
+        work, "node", "--max-old-space-size=32000", modules() / "snarkjs/build/cli.cjs", "wtns", "calculate",
+        "main_js/main.wasm", "input.json", "w.wtns")
+    result["split_seconds"] = run(work, "co-circom", "split-witness", "--witness", "w.wtns", "--r1cs", "main.r1cs",
+                                  "--out-dir", ".", *MPC)[0]
+    for i in range(3):
+        (work / f"w.wtns.{i}.shared").rename(work / f"w{i}")
+    return result
+
+
 def witness(work, level, relay=None, env=None, engine="command"):
     if engine == "library":
         return together(work, relay, "witness", "day.compiled", "input.json", "w")
-    return three(work, "witness", lambda i: ["generate-witness", "--input", f"input.json.{i}.shared", "--out",
-                                             f"w{i}", "--circuit", "main.circom", f"-O{level}"], relay, env)
+    return three(work, "witness", lambda i: released(
+        i, "generate-witness", "--input", f"input.json.{i}.shared", "--out", f"w{i}", "--circuit", "main.circom",
+        f"-O{level}"), relay, env)
 
 
 def prove(work, relay=None, engine="command"):
     if engine == "library":
         return together(work, relay, "prove", "day.zkey", "w", "proof", "public")
-    return three(work, "proof", lambda i: ["generate-proof", "groth16", "--witness", f"w{i}", "--out",
-                                           f"proof{i}.json", "--zkey", "day.zkey", "--public-input",
-                                           f"public{i}.json"], relay)
+    return three(work, "proof", lambda i: released(
+        i, "generate-proof", "groth16", "--witness", f"w{i}", "--out", f"proof{i}.json", "--zkey", "day.zkey",
+        "--public-input", f"public{i}.json"), relay)
+
+
+def prove_apart(work):
+    """One process per operator, each with its own key, for the memory of one."""
+    return three(work, "proof", lambda i: ["joint", "prove", "day.zkey", "w", "proof", "public", f"party{i}.toml"],
+                 encrypted=True)
 
 
 def setup(work, constraints, public):
@@ -376,7 +478,7 @@ def verify(work, expected):
 
 
 def measure(point, *, repeats=1, traffic=True, rtt_ms=(), slow_ranges=False, witness_only=False,
-            level=2, engine="command", emit=lambda r: None):
+            level=2, engine="command", split=False, emit=lambda r: None):
     point = dict(DEFAULTS, **point)
     record = dict(point=point, repeats=repeats, simplification=level, engine=engine,
                   network="loopback, one host", status="started")
@@ -387,26 +489,23 @@ def measure(point, *, repeats=1, traffic=True, rtt_ms=(), slow_ranges=False, wit
             with pressure(record, "compile_host_peak_mib"):
                 record.update(main=main, **compile_main(work, main, level))
             emit(record)
-            run(work, "node", HERE / "input.cjs", modules(), *(point[k] for k in (
-                "members", "slots", "nodes", "prior", "deposits", "forced", "history")), CIPHERS[point["cipher"]],
-                point["refresh"], SHAPES[point["shape"]], point["packed"], 401, output=work / "all.json")
-            data = json.loads((work / "all.json").read_text())
-            (work / "input.json").write_text(json.dumps(check_inputs(data["input"], record["inputs"])))
-            expected = data["words"]
-            (work / "all.json").unlink()
+            given, expected = day_inputs(work, point)
+            (work / "input.json").write_text(json.dumps(check_inputs(given, record["inputs"])))
             if engine == "library":
                 certificates(work)
+            if engine == "library" and not split:
                 record["prover_compile"] = {}
                 with pressure(record["prover_compile"]):
                     seconds, rss, _, _ = run(work, "joint", "compile", "main.circom", level, "day.compiled")
                 record["prover_compile"].update(seconds=seconds, rss_mib=rss,
                                                 bytes=(work / "day.compiled").stat().st_size)
                 emit(record)
-            seconds, rss, _, _ = run(work, "co-circom", "split-input", "--input", "input.json", "--out-dir", ".",
-                                     "--circuit", "main.circom", *MPC)
-            record.update(share_seconds=seconds, runs=[])
+            record.update(share_seconds=0, runs=[])
+            if not split:
+                record["share_seconds"] = run(work, "co-circom", "split-input", "--input", "input.json", "--out-dir",
+                                              ".", "--circuit", "main.circom", *MPC)[0]
             for _ in range(repeats):
-                trial = dict(witness=witness(work, level, engine=engine))
+                trial = dict(witness=ordinary_witness(work) if split else witness(work, level, engine=engine))
                 record["runs"].append(trial)
                 emit(record)
                 if not witness_only:
@@ -421,6 +520,11 @@ def measure(point, *, repeats=1, traffic=True, rtt_ms=(), slow_ranges=False, wit
                     trial["proof"] = prove(work, engine=engine)
                     record.update(verify(work, expected), proof_bytes=(work / "proof0.json").stat().st_size,
                                   public_bytes=(work / "public0.json").stat().st_size, public_inputs=len(expected))
+                    if split:
+                        emit(record)
+                        trial["proof_apart"] = prove_apart(work)
+                        verify(work, expected)
+                        continue
                     trial["daily_seconds"] = round(record["share_seconds"] + trial["witness"]["seconds"]
                                                    + trial["proof"]["seconds"] + record["verify_seconds"], 1)
                 emit(record)
@@ -489,7 +593,7 @@ def label(point):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("point", "count", "sweep"))
+    parser.add_argument("mode", choices=("check", "rounds", "point", "count", "sweep"))
     for name, value in DEFAULTS.items():
         parser.add_argument("--" + name, type=type(value), default=value,
                             choices={"cipher": CIPHERS, "shape": SHAPES}.get(name))
@@ -498,9 +602,12 @@ def main():
     parser.add_argument("--slow-ranges", action="store_true")
     parser.add_argument("--no-traffic", action="store_true")
     parser.add_argument("--witness-only", action="store_true")
+    parser.add_argument("--count-only", action="store_true", help="rounds: count messages without the operators")
     parser.add_argument("--level", type=int, choices=(1, 2), default=2, help="compiler simplification level")
     parser.add_argument("--engine", choices=("command", "library"), default="command",
                         help="the released prover, or joint.rs: one compile, one key, TLS")
+    parser.add_argument("--split-witness", action="store_true",
+                        help="time the proof alone: the witness is computed in the clear and split into shares")
     parser.add_argument("--jobs", type=int, default=2, help="parallel compiles while counting")
     parser.add_argument("--plan", help="sweep steps to run, comma separated", default="parts,counts,cached:3:3:2,daily:3:1:2,cached:8:1:2")
     parser.add_argument("--out", type=Path, default=Path("capacity-results.json"))
@@ -511,11 +618,28 @@ def main():
     store(args.out, "environment", str(int(os.times().elapsed)), started)
     point = {k: getattr(args, k) for k in DEFAULTS}
     failed = False
-    if args.mode == "count":
+    if args.mode == "check":
+        failed = not check_prover(lambda key, value: store(args.out, "check", key, value))
+    elif args.mode == "rounds":
+        with TemporaryDirectory(prefix="capacity-") as directory:
+            work, main = Path(directory), main_template(point)
+            sources(work, main)
+            given = day_inputs(work, point)[0]
+            if args.count_only:
+                (work / "input.json").write_text(json.dumps(given))
+                # The level changes only which values the witness keeps.
+                text = run(work, "check", "main.circom", "1", "input.json", "-")[3]
+                found = json.loads(text.splitlines()[-1])
+            else:
+                found = same_values(work, main, given, [rtt / 2 for rtt in args.rtt_ms])
+        store(args.out, "rounds", label(point), found)
+        failed = not found.get("same", True)
+    elif args.mode == "count":
         store(args.out, "counts", label(point), count(main_template(point)))
     elif args.mode == "point":
         record = measure(point, repeats=args.repeats, traffic=not args.no_traffic, rtt_ms=args.rtt_ms,
                          slow_ranges=args.slow_ranges, witness_only=args.witness_only, level=args.level, engine=args.engine,
+                         split=args.split_witness,
                          emit=lambda r: store(args.out, "timed", label(point), r))
         failed = record["status"] != "complete"
     else:

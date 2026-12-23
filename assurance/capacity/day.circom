@@ -23,6 +23,15 @@ function levelSize(n, level) {
     return size;
 }
 
+function innerNodes(n) {
+    var total = 0;
+    while (n > 1) {
+        n = (n + 1) \ 2;
+        total += n;
+    }
+    return total;
+}
+
 // Same constraints as the repository's Bounded template. The collaborative
 // prover has a fast path for circomlib's template name.
 template Range(n) {
@@ -31,13 +40,25 @@ template Range(n) {
     bits.in <== x;
 }
 
-// Exact floor of a/b, with both sides of an R-bit remainder checked.
+// A hint for Floor: 2^128 / b, rounded down. Nothing constrains it. A joint
+// integer division sends megabytes, so each divisor is divided into once, and
+// the quotients that share it take a multiplication, a shift and a comparison.
+template Reciprocal() {
+    signal input of;
+    signal output out;
+    out <-- (1 << 128) \ of;
+}
+
+// Exact floor of a/b, with both sides of an R-bit remainder checked. The
+// constraints fix q for any hint. For a below 2^128 the guess is q or q - 1.
 template Floor(R) {
     signal input a;
     signal input b;
+    signal input reciprocal;
     signal output q;
     signal r;
-    q <-- a \ b;
+    var guess = (a * reciprocal) >> 128;
+    q <-- guess + ((a - guess * b - b + (1 << 64)) >> 64);
     r <== a - q * b;
     component whole = Range(64);
     component low = Range(R);
@@ -114,10 +135,13 @@ template Signature() {
 template DenseRoot(M, D) {
     signal input leaves[M];
     signal output out;
-    component empty[D+1];
+    component empty[D];
     signal blank[D+1];
     signal node[D+1][M];
-    component join[D+1][(M+1)\2];
+    // One flat array with no unused place: the prover fills component arrays in
+    // order and would put everything after a gap in the wrong place.
+    component join[innerNodes(M)];
+    var at = 0;
     blank[0] <== 0;
     for (var i=0; i<M; i++) node[0][i] <== leaves[i];
     for (var l=0; l<D; l++) {
@@ -128,11 +152,12 @@ template DenseRoot(M, D) {
         var size = levelSize(M, l);
         var above = levelSize(M, l+1);
         for (var i=0; i<above; i++) {
-            join[l][i] = Poseidon(2);
-            join[l][i].inputs[0] <== node[l][2*i];
-            if (2*i+1 < size) join[l][i].inputs[1] <== node[l][2*i+1];
-            else join[l][i].inputs[1] <== blank[l];
-            node[l+1][i] <== join[l][i].out;
+            join[at] = Poseidon(2);
+            join[at].inputs[0] <== node[l][2*i];
+            if (2*i+1 < size) join[at].inputs[1] <== node[l][2*i+1];
+            else join[at].inputs[1] <== blank[l];
+            node[l+1][i] <== join[at].out;
+            at++;
         }
         for (var i=above; i<M; i++) node[l+1][i] <== 0;
     }
@@ -346,8 +371,11 @@ template Vested(U, J) {
     component durationBound[U];
     signal capped[U];
     component share[J];
+    component reciprocal[U];
     var sum = 0;
     for (var n=0; n<U; n++) {
+        reciprocal[n] = Reciprocal();
+        reciprocal[n].of <== durations[n];
         durationBound[n] = Range(16);
         durationBound[n].x <== durations[n];
         early[n] = LessThan(16);
@@ -359,6 +387,7 @@ template Vested(U, J) {
         share[j] = Floor(16);
         share[j].a <== amounts[j] * capped[j % U];
         share[j].b <== durations[j % U];
+        share[j].reciprocal <== reciprocal[j % U].out;
         sum += share[j].q;
     }
     out <== sum;
@@ -435,8 +464,11 @@ template Allocation(M) {
     for (var i=0; i<M; i++) sum += units[i];
     supply <== sum;
     component share[M];
+    component reciprocal = Reciprocal();
+    reciprocal.of <== supply;
     for (var i=0; i<M; i++) {
         share[i] = Floor(64);
+        share[i].reciprocal <== reciprocal.out;
         share[i].a <== pool * units[i];
         share[i].b <== supply;
         grants[i] <== share[i].q;
@@ -844,6 +876,7 @@ template Slot(N, D, B, T, U, J) {
     component feePart = Floor(14);
     feePart.a <== entered * rate;
     feePart.b <== 10000;
+    feePart.reciprocal <== (1 << 128) \ 10000;
     charge <== feePart.q;
     cashOut <== (kinds[1] + kinds[2] + kinds[6]) * amount;
     lpOut <== (kinds[3] + kinds[4]) * amount;
@@ -1296,6 +1329,7 @@ template Day(M, O, N, P, K, F, T, ENC, LANES, OWN, PACK) {
     component pastRoot[P];
     component score[P];
     component gross[P][scored];
+    component perPoint[P];
     component payback[P][N];
     component pastShare[P][N];
     component owner[P][N];
@@ -1339,10 +1373,13 @@ template Day(M, O, N, P, K, F, T, ENC, LANES, OWN, PACK) {
             allPoints += points[p][n];
         }
         var unspent = pastPot[p];
+        perPoint[p] = Reciprocal();
+        perPoint[p].of <== allPoints;
         for (var n=0; n<scored; n++) {
             gross[p][n] = Floor(64);
             gross[p][n].a <== pastPot[p] * points[p][n];
             gross[p][n].b <== allPoints;
+            gross[p][n].reciprocal <== perPoint[p].out;
             unspent -= gross[p][n].q;
         }
         for (var n=0; n<N; n++) {
@@ -1361,6 +1398,7 @@ template Day(M, O, N, P, K, F, T, ENC, LANES, OWN, PACK) {
                 payback[p][n].a <== gross[p][n].q * catalog[1+p][n][4];
             }
             payback[p][n].b <== 10000;
+            payback[p][n].reciprocal <== (1 << 128) \ 10000;
             pastShare[p][n] = Allocation(M);
             pastShare[p][n].pool <== payback[p][n].q;
             for (var i=0; i<M; i++) {
