@@ -114,7 +114,7 @@ def verify_cairo(work, statement):
         raise SystemExit("unexpected Garaga manifest")
     (package / "Scarb.toml").write_text(manifest.replace('tag = "v2.0.0"', f'rev = "{RELEASE}"')
                                         + '\n[tool.scarb]\nallow-prebuilt-plugins = ["snforge_std"]\n')
-    shutil.copyfile(HERE.parent / "proof/Scarb.lock", package / "Scarb.lock")
+    shutil.copyfile(HERE / "Scarb.lock", package / "Scarb.lock")
     shutil.copyfile(HERE / "test/verify.cairo", package / "tests/test_contract.cairo")
     run("garaga", "calldata", "--system", "groth16", "--vk", "vk.json", "--proof", "proof.json", "--public-inputs",
         "public.json", "--format", "snforge", "--output-path", package / "tests", cwd=work)

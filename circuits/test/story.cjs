@@ -17,7 +17,9 @@ function dice(seed) {
 
 const turns = new Map();
 
-function* story(z, seed, days) {
+// With `hand`, one kind of order is changed by hand the first time a member can
+// make it, and the story ends with that day.
+function* story(z, seed, days, hand) {
     const { M, N, O, K, R, F, P: DECISIONS, T } = z;
     const { field, below, chance, pick } = dice(seed);
     const B = depth(places(z));
@@ -35,7 +37,7 @@ function* story(z, seed, days) {
         ledger: { carry: 0n, residue: 0n, salt: field(), accounts: list(M, () =>
             ({ active: false, B: 0n, key: 0n, cash: 0n, lp: zeros(N), salt: 0n })) } };
     vault.ctx = H("CTX", 1n, vault.chain, vault.vault, vault.asset, vault.rules);
-    const grants = [], history = [], queue = [], requests = [];
+    const grants = [], history = [], queue = [], delayed = [], requests = [];
     let catalog = list(N, () => ({ owner: 0, round: 0, seeder: 0, fee: 0, payback: 2000, duration: 800, release: 0,
         phase: 0 }));
     let today = 1, paidOut = 0n, decisions = 0n;
@@ -72,7 +74,7 @@ function* story(z, seed, days) {
     }
 
     // An order that should pass, for a member and what they still hold.
-    function honest(who, free, number) {
+    function honest(who, free, number, want) {
         const person = people[who], held = free[who];
         const order = { day: BigInt(today), number, action: 0n, index: BigInt(who), epoch: person.epoch, node: 0n,
             round: 0n, amount: 0n, minimum: 0n, recipient: 0n, note: 0n, terms: 0n };
@@ -95,7 +97,8 @@ function* story(z, seed, days) {
         if (stocked.some(n => held.lp[n] >= MIN_ORDER)) kinds.push(4, 4);
         if (mine.length) kinds.push(5, 5);
         if (held.cash || !kinds.length) kinds.push(6);
-        const kind = pick(kinds);
+        if (want && !kinds.includes(want)) return null;
+        const kind = want ?? pick(kinds);
         order.action = BigInt(kind);
         if (kind === 1 || kind === 2) {
             at(pick(kind === 1 ? seedable : enterable));
@@ -186,7 +189,7 @@ function* story(z, seed, days) {
         };
         const less = () => { order.minimum = order.amount + 1n; };
         const stale = () => { order.number = 0n; };
-        const gone = () => { order.node = BigInt(N); };
+        const gone = () => Object.assign(order, { node: BigInt(N), round: 0n, terms: 0n });
         const ended = () => { // an entry after the round has closed
             const n = catalog.findIndex(entry => entry.phase > 1);
             if (n >= 0) Object.assign(order, { action: 2n, node: BigInt(n), round: BigInt(catalog[n].round),
@@ -226,11 +229,25 @@ function* story(z, seed, days) {
             position: slot.position, nk: slot.nk };
     };
 
+    // What a change by hand can look at.
+    const scene = () => ({ people, catalog, terms: n => terms(catalog[n], n),
+        backed: n => vault.ledger.accounts.some(a => a.lp[n]),
+        active: people.filter(person => vault.ledger.accounts[person.index].active),
+        waiting: people.filter(person => person.epoch && !vault.ledger.accounts[person.index].active) });
+
     function orders() {
         const free = structuredClone(vault.ledger.accounts), numbers = Array(M).fill(0n), slots = [];
         const able = free.flatMap((a, i) => a.active ? [i] : []);
         let last;
         for (let s = 0; s < O; s++) {
+            // The first order that allows it carries the case made by hand.
+            const made = hand && !s ? able.map(who => honest(who, free, 1n, hand.action))
+                .find(slot => slot && hand.change(slot.order, slot, scene()) !== false) : undefined;
+            if (made) {
+                hand.done = true;
+                slots.push(seal(made));
+                continue;
+            }
             if (!able.length || chance(6)) {
                 slots.push(emptySlot(z, field()));
                 continue;
@@ -261,11 +278,14 @@ function* story(z, seed, days) {
         const accounts = vault.ledger.accounts;
         nextCatalog();
         for (const person of people) {
-            const waiting = queue.some(entry => entry.index === person.index);
+            const waiting = [...queue, ...delayed].some(entry => entry.index === person.index);
             if (waiting || !(person.epoch ? accounts[person.index].active && chance(12) : chance(35))) continue;
             vault.keys[person.index] = fresh(person);
-            queue.push(vault.keys[person.index]);
+            // The last member waits: in the key tree, and not active for days.
+            if (person.index === M - 1 && person.epoch === 1n) delayed.push(vault.keys[person.index]);
+            else queue.push(vault.keys[person.index]);
         }
+        if (delayed.length && !hand && count >= 8) queue.push(delayed.pop());
         for (const person of people) {
             const waiting = requests.some(entry => entry.index === person.index);
             if (!waiting && accounts[person.index].active && chance(3)) {
@@ -332,6 +352,7 @@ function* story(z, seed, days) {
             + sum(grants.filter(item => !item.spent).map(({ grant }) => sum(grant.amounts) - grant.paid)) + paidOut;
         if (held !== vault.total) throw new Error(`day ${today} loses ${vault.total - held}`);
         yield { vault: at, day, result };
+        if (hand?.done) return;
         today += chance(20) ? 1 + below(120) : 1;
     }
 }

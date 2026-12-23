@@ -6,12 +6,11 @@ on:
       - .github/workflows/circuits.yml
       - circuits/**
       - model/**
-      - proof/package-lock.json
       - protocol/v1/**
   workflow_dispatch:
     inputs:
       full:
-        description: Prove the full day and the full late award
+        description: Prove every circuit at the full size
         type: boolean
         default: false
 
@@ -56,10 +55,8 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - run: npm ci --ignore-scripts --prefix proof
-      - run: |
-          echo "NODE_PATH=$PWD/proof/node_modules" >> "$GITHUB_ENV"
-          echo "$PWD/proof/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: npm ci --ignore-scripts --prefix circuits
+      - run: echo "$PWD/circuits/node_modules/.bin" >> "$GITHUB_PATH"
       - run: bash circuits/tools.sh
       - name: Run the checks
         run: ${{ matrix.run }}
@@ -70,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        circuit: [close_small, collect, exit, keys, challenge, award_small]
+        circuit: [close_small, collect_small, exit_small, keys, challenge_small, award_small]
     name: proof ${{ matrix.circuit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -82,10 +79,8 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - run: npm ci --ignore-scripts --prefix proof
-      - run: |
-          echo "NODE_PATH=$PWD/proof/node_modules" >> "$GITHUB_ENV"
-          echo "$PWD/proof/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: npm ci --ignore-scripts --prefix circuits
+      - run: echo "$PWD/circuits/node_modules/.bin" >> "$GITHUB_PATH"
       - run: bash circuits/tools.sh
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
@@ -105,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        circuit: [close_full, award_full]
+        circuit: [close_full, award_full, collect_full, exit_full, challenge_full]
     name: full ${{ matrix.circuit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -117,10 +112,8 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - run: npm ci --ignore-scripts --prefix proof
-      - run: |
-          echo "NODE_PATH=$PWD/proof/node_modules" >> "$GITHUB_ENV"
-          echo "$PWD/proof/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: npm ci --ignore-scripts --prefix circuits
+      - run: echo "$PWD/circuits/node_modules/.bin" >> "$GITHUB_PATH"
       - run: bash circuits/tools.sh
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:

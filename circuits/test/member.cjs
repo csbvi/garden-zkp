@@ -1,5 +1,5 @@
-// The relations a member proves alone, at the profile's sizes. As in the close
-// test, a twist gets one step wrong and carries on, and must be refused.
+// The relations a member proves alone, and the late award. As in the close test,
+// a twist gets one step wrong and carries on, and must be refused.
 const { rmSync } = require("node:fs");
 const { compile, calculator } = require("./build.cjs");
 const { FIELD, H, P, W, tag, tree, rootOf, pathOf, point, sign, encrypt, profile } = require("./crypto.cjs");
@@ -7,21 +7,15 @@ const { places, grantNote, keyLeaf, noteLeaf, accountsRoot, restOf, ledgerRoot, 
     table, words64, list, zeros, mod, word } = require("./day.cjs");
 const { dice, story } = require("./story.cjs");
 const { award, sum, vested, NO_ROUND } = require("./rules.cjs");
-const { small, full, mains } = require("../sizes.cjs");
+const { small, full, mains, batchDepth, settings } = require("../sizes.cjs");
 
-const B = 9, T = full.T, D = 7, E = profile.capacity.exit_notes, N = full.N, DAY = 86400n;
+const DAY = 86400n;
 const { field, below, chance, pick } = dice("members");
 const secret = () => 1n + below((1n << 251n) - 1n);
 
-// The settings in their order, with the daily clocks.
-const settings = profile.rules_order.map(name => {
-    const [group, item] = name.split(".");
-    return BigInt(group === "clock" ? profile.clocks.daily[item] : profile[group][item]);
-});
-const DAY_AT = profile.rules_order.indexOf("clock.day");
-const rules = H("RULES", ...settings);
 const place = { chain: 393402133025997798000961n, vault: 1001n, asset: 1002n };
-const ctx = H("CTX", 1n, place.chain, place.vault, place.asset, rules);
+const DAY_AT = profile.rules_order.indexOf("clock.day");
+const ctxOf = z => H("CTX", 1n, place.chain, place.vault, place.asset, H("RULES", ...settings(z, "daily")));
 
 function twister(twist) {
     const seen = new Set();
@@ -32,11 +26,12 @@ function twister(twist) {
     return { seen, lie: (name, wrong, right) => note(name) ? wrong : right,
         off: (name, x) => note(name) ? mod(x + 1n) : x };
 }
-const statement = (kind, ...words) => ({ kind, words, hash: H("STATEMENT", ctx, kind, ...words) });
+const statement = (ctx, kind, ...words) => ({ ctx, kind, words, hash: H("STATEMENT", ctx, kind, ...words) });
 
 // A note tree with some batches of unknown notes around the ones given.
-function noteTree(notes) {
-    const batches = list(4, i => ({ exit: i === 2, places: list(i === 2 ? 3 : 419, () => 0n) }));
+function noteTree(z, notes) {
+    const B = batchDepth(z), { T } = z;
+    const batches = list(4, i => ({ exit: i === 2, places: list(i === 2 ? 3 : places(z), () => 0n) }));
     const at = notes.map(({ note, exit }) => {
         for (;;) {
             const leaf = exit ? 2 : pick([0, 1, 3]), spot = below(batches[leaf].places.length);
@@ -52,27 +47,29 @@ function noteTree(notes) {
         inner: pathOf(trees[leaf], spot), outer: pathOf(top, leaf), exit: leaf === 2 ? 1 : 0 })) };
 }
 
-function collect(twist) {
+function collect(z, twist) {
+    const ctx = ctxOf(z);
     const { lie, off, seen } = twister(twist);
     const nk = field(), owner = lie("someone else's ticket", field(), nk);
     const ticket = { amount: 1n + below(1n << 60n), destination: below(1n << 251n), sequence: BigInt(below(900)),
-        slot: BigInt(below(419)), salt: field() };
+        slot: BigInt(below(places(z))), salt: field() };
     const make = (tag, t) => W(tag, ctx, W("SUBJECT", owner), t.amount, t.destination, t.sequence, t.slot, t.salt);
     const note = make("TICKET", ticket);
     const other = lie("a note that is not a ticket", W("BALANCE", ctx, W("SUBJECT", nk), ticket.amount, 0n, ticket.salt),
         note);
-    const { root, where: [there] } = noteTree([{ note: other }]);
+    const { root, where: [there] } = noteTree(z, [{ note: other }]);
     const amount = off("amount", ticket.amount), destination = off("destination", ticket.destination);
-    const public_ = statement(3, root, off("marker", W("MARK", nk, note)), amount, destination);
+    const public_ = statement(ctx, 3, root, off("marker", W("MARK", nk, note)), amount, destination);
     return { seen, public_, input: { statement: public_.hash, context: ctx, root, secret: nk, amount, destination,
         sequence: ticket.sequence, place: ticket.slot, salt: ticket.salt, position: off("position", there.position),
         inner: there.inner, outer: there.outer } };
 }
 
-function keys(twist) {
+function keys(z, twist) {
+    const ctx = ctxOf(z);
     const { lie, off, seen } = twister(twist);
     const enrol = twist ? twist.startsWith("enrol") : chance(50);
-    const nk = field(), index = BigInt(below(128)), epoch = enrol ? 1n : 2n + BigInt(below(9));
+    const nk = field(), index = BigInt(below(z.M)), epoch = enrol ? 1n : 2n + BigInt(below(9));
     const own = { nk, recovery: field(), old: [secret(), secret()], next: [secret(), secret()] };
     const beneficiary = enrol ? off("enrol: beneficiary", W("SUBJECT", nk)) : W("SUBJECT", nk);
     const leafOf = (epoch, points, recovery) => H("KEY", index, beneficiary, epoch, ...points.flat(), recovery);
@@ -88,47 +85,50 @@ function keys(twist) {
     const guess = enrol ? 0n : lie("change: recovery secret", field(), own.recovery);
     if (!enrol) off("change: skipped epoch", 0n);
     const next = twist === "change: skipped epoch" ? epoch + 1n : epoch;
-    const public_ = statement(6, index, old, leafOf(next, points, recovery), beneficiary, next);
+    const public_ = statement(ctx, 6, index, old, leafOf(next, points, recovery), beneficiary, next);
     if (twist === "enrol: identity as spending key") own.next[0] = 0n;
     return { seen, public_, input: { statement: public_.hash, context: ctx, index, oldLeaf: old, epoch: next,
         secrets: own.next, recovery, marker: enrol ? nk : 0n, beneficiary, oldKeys: oldPoints.flat(),
         oldRecovery: guess } };
 }
 
-function challenge(twist) {
+function challenge(z, twist) {
+    const ctx = ctxOf(z), places = 2 ** z.S;
     const { lie, off, seen } = twister(twist);
-    const operators = list(3, secret), day = BigInt(below(900)), slot = below(8);
-    const leaves = list(8, field), promised = field();
+    const operators = list(3, secret), day = BigInt(below(900)), slot = below(places);
+    const leaves = list(places, field), promised = field();
     leaves[slot] = lie("the slot holds the promised leaf", promised, leaves[slot]);
-    const nodes = tree(leaves, 3), inbox = nodes.at(-1)[0];
-    const signed = W("PROMISE", ctx, day, lie("promise for another slot", BigInt((slot + 1) % 8), BigInt(slot)),
+    const nodes = tree(leaves, z.S), inbox = nodes.at(-1)[0];
+    const signed = W("PROMISE", ctx, day, lie("promise for another slot", BigInt((slot + 1) % places), BigInt(slot)),
         off("promise for another leaf", promised));
     const other = W("PROMISE", ctx, day + 1n, BigInt(slot), promised);
     const signatures = operators.map((key, i) => i ? sign(key, signed)
         : sign(lie("an operator did not sign", secret(), key), lie("promise for another day", other, signed)));
     const points = operators.map(point);
-    const public_ = statement(5, day, off("inbox", inbox), ...points.flat());
+    const public_ = statement(ctx, 5, day, off("inbox", inbox), ...points.flat());
     return { seen, public_, input: { statement: public_.hash, context: ctx, day, inbox: public_.words[1], keys: points,
         slot, promised, locked: leaves[slot], siblings: pathOf(nodes, slot), signatures } };
 }
 
-function exit(twist, given) {
+function exit(z, twist, given) {
+    const { M, N, E, T, D } = z, B = batchDepth(z), ctx = ctxOf(z), rules = settings(z, "daily");
     const { lie, off, seen } = twister(twist);
     const source = given ?? 1 + below(3);
-    const nk = field(), subject = W("SUBJECT", nk), index = below(128), today = BigInt(1000 + below(5000));
+    const nk = field(), subject = W("SUBJECT", nk), index = below(M), today = BigInt(1000 + below(5000));
     const clock = today * DAY + below(DAY), spend = secret();
     const key = { index, B: subject, epoch: 1n + BigInt(below(5)), spend: point(spend), view: point(secret()),
         recovery: field() };
-    const keyTree = tree(list(128, i => i === index ? keyLeaf(key) : i % 3 ? 7n : 0n), D);
+    const keyTree = tree(list(M, i => i === index ? keyLeaf(key) : i % 3 ? 7n : 0n), D);
 
     const account = { active: true, B: source === 1 ? off("account of someone else", subject) : subject, key: field(), cash: below(1n << 40n),
         lp: list(N, () => chance(50) ? below(1n << 40n) : 0n), salt: field() };
-    const accountTree = tree(list(128, i => i !== index ? 9n : W("ACCOUNT", index, account.B, account.key, account.cash,
+    const accountTree = tree(list(M, i => i !== index ? 9n : W("ACCOUNT", index, account.B, account.key, account.cash,
         ...account.lp, account.salt)), D);
     const rest = field(), sequence = source === 1 ? BigInt(below(900)) : 0n;
     const ledger = source === 1 ? off("ledger root", H("LEDGER", accountTree.at(-1)[0], rest)) : 0n;
 
-    const count = source === 2 ? twist ? 3 : 1 + below(E) : 0;
+    const spare = twist === "marker in an unused place" ? E - 1 : E;
+    const count = source === 2 ? twist ? Math.min(3, spare) : 1 + below(E) : 0;
     const rights = list(count, i => {
         const B = i || twist !== "note of someone else" ? subject : field();
         const isBalance = twist === "balance before its release" ? i === 1 : twist !== "a day too early" && chance(25);
@@ -149,7 +149,7 @@ function exit(twist, given) {
         : grantNote(ctx, right);
     const notes = rights.map(right => ({ note: commit(right), exit: chance(20) }));
     if (source === 2) notes[0].note = lie("a ticket as a note", W("TICKET", ctx, subject, 1n, 2n, 3n, 4n, 5n), notes[0].note);
-    const noted = noteTree(notes);
+    const noted = noteTree(z, notes);
 
     // What can be taken now, and what stays.
     const held = account.cash + sum(account.lp);
@@ -185,14 +185,14 @@ function exit(twist, given) {
     const destination = below(1n << 251n), keyRoot = off("key root", keyTree.at(-1)[0]);
     const message = W("EXIT", ctx, source, sequence, clock, ...markers, amount, destination, remainder, shown);
     const by = lie("signed by someone else", secret(), spend);
-    const public_ = statement(4, source, ledger, sequence, source === 2 ? noted.root : 0n, keyRoot, clock, ...markers,
+    const public_ = statement(ctx, 4, source, ledger, sequence, source === 2 ? noted.root : 0n, keyRoot, clock, ...markers,
         amount, destination, remainder, shown);
     const pad = make => list(E, i => rights[i] ? make(rights[i], i) : make({ day: 0n, settlement: 0n, paid: 0n, salt: 0n,
         balance: false, durations: zeros(N + 1), amounts: zeros(N + 1) }));
     const spot = noted.where, none = { position: 0n, inner: zeros(B), outer: zeros(T), exit: 0 };
-    const digest = settings.slice(0, DAY_AT).reduce(P, P(tag("RULES"), settings.length));
+    const digest = rules.slice(0, DAY_AT).reduce(P, P(tag("RULES"), rules.length));
     return { seen, public_, input: { statement: public_.hash, ...place, earlier: digest,
-        length: off("length of a day", DAY), settings: settings.slice(DAY_AT + 1), source, ledgerRoot: ledger, sequence,
+        length: off("length of a day", DAY), settings: rules.slice(DAY_AT + 1), source, ledgerRoot: ledger, sequence,
         noteRoot: public_.words[3], keyRoot, clock, amount, destination, secret: nk, index, epoch: key.epoch,
         keys: [...key.spend, ...key.view], recovery: key.recovery, keySiblings: pathOf(keyTree, index),
         signature: sign(by, lie("signature over another destination", W("EXIT", ctx), message)), key: account.key,
@@ -247,7 +247,7 @@ function late(z, kind, twist) {
         return a.active ? W("ENVELOPE", ...encrypt(plain, [to, attempt], word([number, 64], [kind, 8]))) : 0n;
     });
     const batchRoot = rootOf(batch), snapshot = unclosed ? 0n : snapshotRoot(context, taken);
-    const public_ = { kind, words: [number, decision.day, scoreRoot(context, decision), snapshot, ledgerRoot(last),
+    const public_ = { ctx: context, kind, words: [number, decision.day, scoreRoot(context, decision), snapshot, ledgerRoot(last),
         catalogRoot(taken.catalog), funding, correction, batchRoot, W("BULLETIN", attempt, restOf(last), 0n,
             rootOf(records), accountsRoot(last.accounts), batchRoot)] };
     public_.hash = H("STATEMENT", context, kind, ...public_.words);
@@ -255,7 +255,7 @@ function late(z, kind, twist) {
         [name("beneficiary")]: accounts.map(a => a.B), [name("key")]: accounts.map(a => a.key),
         [name("cash")]: accounts.map(a => a.cash), [name("lp")]: accounts.map(a => a.lp),
         [name("salt")]: accounts.map(a => a.salt) });
-    return { seen, public_, context, input: { statement: public_.hash, context, correcting: kind - 7, number,
+    return { seen, public_, input: { statement: public_.hash, context, correcting: kind - 7, number,
         day: decision.day, scoreRoot: public_.words[2], snapshotRoot: snapshot, ledgerRoot: public_.words[4], funding,
         correction, catalog: table(taken.catalog), ...shape(accounts, name => name), pot: taken.pot,
         snapshotSalt: taken.salt, ...shape(last.accounts, name => `final${name[0].toUpperCase()}${name.slice(1)}`),
@@ -263,22 +263,20 @@ function late(z, kind, twist) {
         points, attempt, unused } };
 }
 
-const relations = {
-    collect: { make: collect, days: 20 },
-    keys: { make: keys, days: 20 },
-    challenge: { make: challenge, days: 10 },
-    exit: { make: twist => exit(twist, undefined), days: 40 },
-    award_small: { make: twist => late(small, undefined, twist), days: 40 },
-};
-const variants = { exit: [1, 2, 3].map(source => twist => exit(twist, source)),
-    award_small: [7, 8].map(kind => twist => late(small, kind, twist)) };
+const relations = { keys: { days: 20, makers: [twist => keys(small, twist)] } };
+for (const [size, z] of Object.entries({ small, full })) {
+    relations[`collect_${size}`] = { days: 20, makers: [twist => collect(z, twist)] };
+    relations[`challenge_${size}`] = { days: 10, makers: [twist => challenge(z, twist)] };
+    relations[`exit_${size}`] = { days: 40, makers: [1, 2, 3].map(source => twist => exit(z, twist, source)) };
+}
+relations.award_small = { days: 40, makers: [7, 8].map(kind => twist => late(small, kind, twist)) };
 
 async function run(name) {
     const circuit = compile(name, ...mains[name]);
     const machine = await calculator(circuit);
     const accepts = async input => await machine.witness(input) !== null;
-    const makers = variants[name] ?? [relations[name].make], names = new Map();
-    for (let i = 0; i < relations[name].days; i++) {
+    const { makers, days } = relations[name], names = new Map();
+    for (let i = 0; i < days; i++) {
         const maker = makers[i % makers.length], good = maker();
         if (!await accepts(good.input)) throw new Error(`${name} ${i} is refused`);
         good.seen.forEach(twist => names.set(`${i % makers.length} ${twist}`, [maker, twist]));
@@ -288,15 +286,15 @@ async function run(name) {
             if (await accepts(maker(twist).input)) throw new Error(`${name} accepted a wrong "${twist}"`);
         }
     }
-    const { input, public_, context = ctx } = makers[0]();
+    const { input, public_ } = makers[0]();
     for (let i = 0; i < public_.words.length; i++) {
         const words = [...public_.words];
         words[i] = BigInt(words[i]) + 1n;
-        if (await accepts({ ...input, statement: H("STATEMENT", context, public_.kind, ...words) })) {
+        if (await accepts({ ...input, statement: H("STATEMENT", public_.ctx, public_.kind, ...words) })) {
             throw new Error(`${name} does not bind word ${i}`);
         }
     }
-    console.log(`${name}: ${circuit.constraints} constraints, ${relations[name].days} accepted, ${2 * names.size} `
+    console.log(`${name}: ${circuit.constraints} constraints, ${days} accepted, ${2 * names.size} `
         + `wrong ones refused, ${public_.words.length} changed words refused`);
     rmSync(circuit.work, { recursive: true });
 }

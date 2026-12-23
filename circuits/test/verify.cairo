@@ -8,7 +8,9 @@ use starknet::syscalls::library_call_syscall;
 fn accepts_only_this_statement() {
     let _ecip = declare("UniversalECIP").unwrap();
     let class = *declare("Groth16VerifierBN254").unwrap().contract_class().class_hash;
-    let proof = read_txt(@FileTrait::new("tests/proof_calldata.txt"));
+    // The file holds the words of the span, without the length before them.
+    let mut proof = array![];
+    read_txt(@FileTrait::new("tests/proof_calldata.txt")).span().serialize(ref proof);
     let statement = read_txt(@FileTrait::new("tests/statement.txt"));
     let (low, high) = (*statement.at(0), *statement.at(1));
     let entry = selector!("verify_groth16_proof_bn254");

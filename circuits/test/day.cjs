@@ -91,14 +91,17 @@ function close(z, vault, day, twist) {
     function openKey(index, name) {
         const at = index < BigInt(M) ? Number(index) : 0;
         const real = vault.keys[at];
-        return { at, real, exists: is(`${name} has a key`, Boolean(real)), siblings: pathOf(keyTree, at),
+        // A position without a key is never active, which has the same reason. So
+        // only hiding a key can change a day.
+        return { at, real, exists: Boolean(real) && is(`${name} has a key`, true), siblings: pathOf(keyTree, at),
             key: real ?? { B: 0n, epoch: 0n, spend: [0n, 0n], view: [0n, 0n], recovery: 0n } };
     }
     function openNote(position) {
-        const at = position < 1n << BigInt(B + T) ? position : 0n;
+        const inside = is("claim, position in range", position < 1n << BigInt(B + T));
+        const at = inside ? position % (1n << BigInt(B + T)) : 0n;
         const place = Number(at & ((1n << BigInt(B)) - 1n)), leaf = Number(at >> BigInt(B));
         const batch = vault.batches[leaf];
-        return { none: !batch, exit: Boolean(batch?.exit), found: batch?.places[place] ?? 0n,
+        return { inside, none: !batch, exit: Boolean(batch?.exit), found: batch?.places[place] ?? 0n,
             inner: batch ? pathOf(tree(batch.places, B), place) : zeros(B), outer: pathOf(noteTree, leaf) };
     }
 
@@ -114,16 +117,17 @@ function close(z, vault, day, twist) {
         const signed = (who, i) => Boolean(who.real) && verify(who.key.spend, orderHash(ctx, o), signatures[i]);
         const [SEED, ENTER, REDEEM, TRANSFER, CLAIM, WITHDRAW] = [1n, 2n, 3n, 4n, 5n, 6n].map(x => o.action === x);
         const small = x => x < U64;
-        const amount = small(o.amount) ? o.amount : 0n;
+        const sized = is("amount is small", small(o.amount)), amount = sized ? o.amount : 0n;
         const fee = ENTER ? amount * BigInt(entry?.fee ?? 0) / 10000n : 0n;
         const active = i => i >= 0 && opening.accounts[i].active;
         const commitment = grantNote(ctx, grant);
         const marker = W("MARK", nk, commitment);
         const note = openNote(position);
+        // Nothing is found where no batch was appended.
+        const there = is("claim, note is there", note.found === commitment);
+        if (there) Object.assign(note, { none: false, found: commitment });
         const real = CLAIM && [
-            is("claim, position in range", position < 1n << BigInt(B + T)),
-            is("claim, batch exists", !note.none),
-            is("claim, note is there", note.found === commitment),
+            note.inside, there,
             is("claim, order names the note", o.note === commitment),
             is("claim, note is the sender's", grant.B === from.key.B),
             is("claim, marker key is the owner's", grant.B === W("SUBJECT", nk)),
@@ -136,19 +140,18 @@ function close(z, vault, day, twist) {
                 && is("sender signed", signed(from, 0)),
             () => is("day is today", o.day === today) && is("number is small", small(o.number))
                 && is("number is higher", o.number > (free[sender]?.last ?? 0n)),
-            () => is("amount is small", small(o.amount))
-                && is("amount is enough", amount >= (SEED || ENTER || TRANSFER ? MIN_ORDER : 1n))
+            () => sized && is("amount is enough", amount >= (SEED || ENTER || TRANSFER ? MIN_ORDER : 1n))
                 && (!ENTER || is("fee is above zero", fee > 0n) && is("LP is above zero", amount > fee))
                 && (SEED || ENTER ? is("minimum is met", small(o.minimum) && amount - fee >= o.minimum)
                     : is("no minimum", o.minimum === 0n)),
             () => SEED || ENTER || REDEEM || TRANSFER
                 ? is("node exists", Boolean(entry)) && is("round matches", o.round === BigInt(entry?.round ?? 0))
-                    && is("terms match", Boolean(entry) && o.terms === terms(entry, node))
+                    && is("terms match", o.terms === (entry ? terms(entry, node) : 0n))
                 : is("no node", o.node === 0n) && is("no round", o.round === 0n) && is("no terms", o.terms === 0n),
-            () => SEED ? is("seed, round is open", entry.phase === 1)
+            () => SEED ? is("seed, round is open", entry?.phase === 1)
                     && is("seed, sender is the seeder", BigInt(entry.seeder) === o.index + 1n)
                     && is("seed, node has no LP", backing[node] === 0n) && is("seed, first today", seeds[node] === 0n)
-                : !ENTER || is("enter, round is open", entry.phase === 1) && is("enter, node has LP", backing[node] > 0n),
+                : !ENTER || is("enter, round is open", entry?.phase === 1) && is("enter, node has LP", backing[node] > 0n),
             () => SEED || TRANSFER
                 ? to.exists && is("recipient is active", active(target))
                     && (o.recipient === o.index || is("recipient signed", signed(to, 1)))
