@@ -233,7 +233,7 @@ always:      vault balance ≥ waiting deposits + returned deposits + waiting fu
 Every active member receives one record of the same size in every close. The plaintext holds, in this order:
 
 - `cash, lp[N], fee grants[N]`, then for each decision `LP shares[N], own share`. All are 64-bit, packed three per word.
-- two words for each slot and one pair for a forced exit: `[action:64, reason:64, amount:64]`, then the destination or note commitment. They are zeros unless the action was the member's own.
+- two words for each slot and one pair for a forced exit: `[action:64, reason:64, amount:64]`, then the destination or note commitment. They are zeros unless the order names this member's index as its sender. That includes an order with a bad signature, which shows reason 1. An unknown action and an amount that is not a `u64` show as 0. The second word is filled whether or not the order was accepted.
 
 Records use the Poseidon duplex cipher with three words per permutation and one authentication word, as in `@zk-kit/poseidon-cipher`. The length in its first state is the number of plaintext words, 30 in this profile. The key is `(record key, attempt)` and the nonce is `[sequence or decision number:64, kind:8]`.
 
