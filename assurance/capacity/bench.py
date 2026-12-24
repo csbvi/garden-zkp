@@ -49,15 +49,12 @@ def main_template(point):
         **point, code=code, lanes=lanes, own=SHAPES[point["shape"]])
 
 
-def run(work, *argv, stdin=None, output=None, reject=False):
+def run(work, *argv, output=None, reject=False):
     """Run one child. Returns (seconds, peak MiB, CPU seconds, text)."""
     start = monotonic()
     with open(output or work / "log", "wb") as log:
-        child = subprocess.Popen(list(map(str, argv)), cwd=work, stdin=subprocess.PIPE,
+        child = subprocess.Popen(list(map(str, argv)), cwd=work, stdin=subprocess.DEVNULL,
                                  stdout=log, stderr=subprocess.STDOUT if output is None else None)
-        if stdin:
-            child.stdin.write(stdin)
-        child.stdin.close()
         _, status, usage = os.wait4(child.pid, 0)
         child.returncode = os.waitstatus_to_exitcode(status)
     text = "" if output else (work / "log").read_text(errors="replace")
@@ -442,20 +439,12 @@ def prove_apart(work):
 
 
 def setup(work, constraints, public):
-    power = (constraints + public).bit_length()
-    node = shutil.which("node")
-    options = [node, "--max-old-space-size=32000"]
-    cli = modules() / "snarkjs/build/cli.cjs"
-    start = monotonic()
-    run(work, *options, HERE.parents[1] / "circuits/setup.cjs", modules(), power, cpus(), "phase1.ptau")
-    phase1 = round(monotonic() - start, 1)
-    _, rss, _, _ = run(work, *options, cli, "groth16", "setup", "main.r1cs", "phase1.ptau", "pre.zkey")
-    (work / "phase1.ptau").unlink()
-    run(work, *options, cli, "zkey", "contribute", "pre.zkey", "day.zkey", stdin=os.urandom(32).hex().encode() + b"\n")
-    (work / "pre.zkey").unlink()
-    run(work, *options, cli, "zkey", "export", "verificationkey", "day.zkey", "vk.json")
-    return dict(domain_power=power, phase1_seconds=phase1, setup_seconds=round(monotonic() - start, 1),
-                setup_rss_mib=rss, zkey_bytes=(work / "day.zkey").stat().st_size)
+    options = [shutil.which("node"), "--max-old-space-size=32000"]
+    seconds, rss, _, _ = run(work, *options, HERE.parents[1] / "circuits/setup.cjs", modules(), "main.r1cs", cpus(),
+                             "day.zkey")
+    run(work, *options, modules() / "snarkjs/build/cli.cjs", "zkey", "export", "verificationkey", "day.zkey", "vk.json")
+    return dict(domain_power=(constraints + public).bit_length(), setup_seconds=seconds, setup_rss_mib=rss,
+                zkey_bytes=(work / "day.zkey").stat().st_size)
 
 
 def verify(work, expected):

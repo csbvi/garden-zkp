@@ -1,20 +1,16 @@
 """Prove one circuit on one computer and verify it in Cairo.
 
     python3 circuits/prove.py compile NAME WORK
-    python3 circuits/prove.py setup NAME WORK
     python3 circuits/prove.py prove NAME WORK [--prover rapidsnark] [--cairo]
 
-Every key is made here and must never protect anything real. `setup` keeps the
-keys in WORK/keys, so a cache can restore them for the same fingerprint. `prove`
-runs it when they are missing.
+Every key is made here and must never protect anything real. `prove` makes them
+in WORK/keys when they are missing.
 """
 import argparse
 import json
-import math
 import os
 from pathlib import Path
 import resource
-import secrets
 import shutil
 import subprocess
 import time
@@ -24,11 +20,11 @@ RELEASE = "e63fd40d9c462e4e0554502ddddf250d1b2aa457"  # garaga 2.0.0
 NODE = ["node", "--max-old-space-size=32000"]
 
 
-def run(*argv, cwd, stdin=None, ok=True):
+def run(*argv, cwd, ok=True):
     start = time.monotonic()
-    process = subprocess.Popen(list(map(str, argv)), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True)
-    text, _ = process.communicate(stdin)
+    process = subprocess.Popen(list(map(str, argv)), cwd=cwd, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    text, _ = process.communicate()
     if ok and process.returncode:
         raise SystemExit(f"{argv[0]} failed\n{text[-3000:]}")
     # The largest child so far. The steps run in order of their size.
@@ -50,9 +46,6 @@ def compile_circuit(name, work):
     seen = json.loads(text.splitlines()[-1])
     (work / "circuit.json").write_text(json.dumps(seen))
     report(**seen, peak_mib=peak)
-    if output := os.environ.get("GITHUB_OUTPUT"):
-        with open(output, "a") as file:
-            file.write(f"fingerprint={seen['fingerprint']}\n")
 
 
 def snarkjs():
@@ -60,22 +53,15 @@ def snarkjs():
 
 
 def setup(name, work):
-    constraints = json.loads((work / "circuit.json").read_text())["constraints"]
     keys = work / "keys"
     if (keys / "vk.json").exists():
         return
     keys.mkdir(exist_ok=True)
-    start = time.monotonic()
-    power = math.ceil(math.log2(constraints + 3))
     modules = Path(shutil.which("snarkjs")).resolve().parents[2]
-    run(*NODE, HERE / "setup.cjs", modules, power, os.cpu_count(), "phase1.ptau", cwd=work)
-    run(*snarkjs(), "groth16", "setup", f"{name}_main.r1cs", "phase1.ptau", "first.zkey", cwd=work)
-    (work / "phase1.ptau").unlink()
-    run(*snarkjs(), "zkey", "contribute", "first.zkey", keys / "circuit.zkey", cwd=work,
-        stdin=secrets.token_hex(32) + "\n")
-    (work / "first.zkey").unlink()
-    *_, peak = run(*snarkjs(), "zkey", "export", "verificationkey", keys / "circuit.zkey", keys / "vk.json", cwd=work)
-    report(step="setup", power=power, seconds=round(time.monotonic() - start, 1), peak_mib=peak)
+    *_, seconds, peak = run(*NODE, HERE / "setup.cjs", modules, f"{name}_main.r1cs", os.cpu_count(),
+                            keys / "circuit.zkey", cwd=work)
+    run(*snarkjs(), "zkey", "export", "verificationkey", keys / "circuit.zkey", keys / "vk.json", cwd=work)
+    report(step="setup", seconds=seconds, peak_mib=peak)
 
 
 def prove(name, work, prover, cairo):
@@ -135,7 +121,7 @@ def verify_cairo(work, statement):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=["compile", "setup", "prove"])
+    parser.add_argument("step", choices=["compile", "prove"])
     parser.add_argument("name")
     parser.add_argument("work", type=Path)
     parser.add_argument("--prover", choices=["snarkjs", "rapidsnark"], default="snarkjs")
@@ -144,7 +130,5 @@ if __name__ == "__main__":
     folder = given.work.resolve()
     if given.step == "compile":
         compile_circuit(given.name, folder)
-    elif given.step == "setup":
-        setup(given.name, folder)
     else:
         prove(given.name, folder, given.prover, given.cairo)
