@@ -177,7 +177,7 @@ fn the_catalog_moves_one_phase_at_a_time() {
     let active = [true, true, true, false];
     let next = |c: &Catalog, e: &[Entry]| c.next(&shape, e, &active);
     let start = Catalog::new(&shape);
-    let round = Entry::round(&shape, 0, 1, 1, 2, 1500);
+    let round = Entry::round(&shape, 0, 1, 1, 2, 1500, 2000);
     let phase = |e: Entry, phase| Entry { phase, ..e };
     let refused = [
         phase(round, 2),
@@ -200,7 +200,7 @@ fn the_catalog_moves_one_phase_at_a_time() {
     for entry in refused {
         assert!(next(&start, &[entry]).is_err(), "{entry:?}");
     }
-    let second = Entry::round(&shape, 1, 1, 1, 2, 1500);
+    let second = Entry::round(&shape, 1, 1, 1, 2, 1500, 2000);
     assert!(next(&start, &[round, second]).is_err());
 
     let open = next(&start, &[round]).unwrap();
@@ -214,7 +214,7 @@ fn the_catalog_moves_one_phase_at_a_time() {
     }
     let ended = next(&closing, &[phase(round, 3)]).unwrap();
     assert!(next(&ended, &[phase(round, 3)]).is_err());
-    let handed = Entry::round(&shape, 0, 3, 2, 2, 800);
+    let handed = Entry::round(&shape, 0, 3, 2, 2, 800, 2000);
     assert!(next(&ended, &[handed]).is_err());
     let vacant = next(&ended, &[]).unwrap();
     assert_eq!(vacant.entries[0], Entry::vacant(&shape, 0, 0, 1));

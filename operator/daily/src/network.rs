@@ -1,66 +1,60 @@
-//! A local Starknet network with the real contracts. All keys are the network's
-//! own test keys.
-use anyhow::{ensure, Context, Result};
+//! The networks a vault can run on: a local one, a local copy of Starknet
+//! Sepolia, and Sepolia itself. The same code deploys to each.
+use crate::release::{classes, Deployment, Operator, Release};
+use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use starknet_rust::core::types::Felt;
-use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use vault_kit::chain::{Chain, Key};
-use vault_kit::felts::Args;
+use vault_kit::chain::{address, call, deployment, Chain, Key, STRK};
+use vault_kit::felts::{felt, Args};
 use vault_kit::files;
-use vault_kit::member::Place;
-use vault_kit::prover::Prover;
+use vault_kit::member::{random, Place};
 use vault_model::encoding::Settings;
-use vault_model::jubjub;
+use vault_model::field::ascii;
+use vault_model::poseidon::pair;
 use vault_model::vault::Draw;
 
-/// In the order the router takes its classes.
-const CIRCUITS: [&str; 6] = ["close", "collect", "exit", "challenge", "keys", "award"];
-/// Ten minutes into the first day.
+/// A public server of Starknet Sepolia.
+const SEPOLIA: &str = "https://starknet-sepolia-rpc.publicnode.com";
+/// Ten minutes into the first day of the local network.
 const START: u64 = 20_833 * 86_400 + 600;
+/// The STRK that each new account gets for its transactions: funder, issuer,
+/// catalog, guardian, three operators, three replicas and four members.
+pub const STRK_EACH: [u64; 14] = [50; 14];
 
-/// The accounts of the roles, and where everything is.
+/// The accounts of the roles, and where everything is. It holds every key.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Network {
-    pub place: Place,
-    pub token: Felt,
+    pub deployment: Deployment,
     /// The folder that `build.py` filled.
     pub built: PathBuf,
+    /// Pays for the deployment and holds every test token.
+    pub payer: Key,
     pub funder: Key,
     pub issuer: Key,
     pub catalog: Key,
     pub guardian: Key,
     pub operators: Vec<Key>,
     pub replicas: Vec<Key>,
-    /// Accounts without a role. The first holds every test token.
-    pub others: Vec<Key>,
-    process: u32,
+    /// Accounts without a role.
+    pub members: Vec<Key>,
+    /// Sepolia or its copy. What was done there cannot be undone.
+    pub public: bool,
+    /// The local network, when there is one.
+    process: Option<u32>,
 }
 
-/// The key with which an operator promises a slot. Synthetic, like every key here.
-pub fn promise_key(operator: usize) -> num_bigint::BigUint {
-    Draw::new(&format!("operator {operator}")).scalar()
-}
-
-/// A built class for the local network. It takes the Sierra version from
-/// `contract_class_version`, where every class has 0.1.0, and would then count
-/// old Cairo steps instead of the gas of a public network.
-fn sierra(path: &Path) -> Result<Value> {
-    let mut class: Value = files::read(path)?.with_context(|| path.display().to_string())?;
-    let program = class["sierra_program"].as_array().context("not a class")?;
-    let numbers = program.iter().take(3).map(|number| {
-        let number = Felt::from_hex(number.as_str().context("not a class")?)?;
-        Ok(number.to_string())
-    });
-    let version = numbers.collect::<Result<Vec<_>>>()?.join(".");
-    class["contract_class_version"] = version.into();
-    Ok(class)
+/// The key with which an operator promises a slot.
+pub fn promise_key(operator: &Key) -> num_bigint::BigUint {
+    let secret = vault_kit::felts::fr(operator.key);
+    Draw::from(pair(secret, ascii("promise"))).scalar()
 }
 
 /// One request that only the local network understands.
@@ -81,154 +75,198 @@ fn control(port: u16, method: &str, params: Value) -> Result<Value> {
     Ok(answer["result"].clone())
 }
 
+/// Thousandths of STRK as text.
+pub fn strk(thousandths: u64) -> String {
+    format!("{}.{:03} STRK", thousandths / 1000, thousandths % 1000)
+}
+
 impl Network {
     pub fn open(folder: &Path) -> Result<Self> {
-        files::read(&folder.join("network.json"))?.context("no network was started here")
+        files::read(&folder.join("network.json"))?.context("no vault was deployed from here")
     }
     fn port(&self) -> Result<u16> {
-        let port = self.place.rpc.trim_end_matches("/rpc").rsplit(':').next();
+        let rpc = &self.deployment.place.rpc;
+        let port = rpc.trim_end_matches("/rpc").rsplit(':').next();
         Ok(port.context("port")?.parse()?)
     }
 
-    /// Starts the network and deploys the vault with these settings.
+    /// Starts a network on this computer and deploys a vault with these
+    /// settings. `copy` starts it from the present state and prices of Sepolia.
     pub fn start(
         folder: &Path,
         built: &Path,
-        settings: &Path,
-        clock: &str,
+        settings: &Settings,
         port: u16,
+        copy: bool,
     ) -> Result<Self> {
-        let given: Value = files::read(settings)?.context("no settings")?;
-        let vault = &given["vault"];
-        let value = |name: &str| {
-            let found = vault["settings"].get(name);
-            found.or(vault["clocks"][clock].get(name))?.as_u64()
-        };
-        let values: Option<_> = Settings::names().map(value).collect();
-        let settings = Settings::new(values.context("a setting is missing")?);
-        let settings = settings.map_err(anyhow::Error::msg)?;
-
         fs::create_dir_all(folder)?;
         let log = fs::File::create(folder.with_extension("log"))?;
         let account = folder.join("account.json");
-        files::write(
-            &account,
-            &sierra(&built.join("contracts/Account.sierra.json"))?,
-        )?;
-        let mut process = Command::new("starknet-devnet")
-            .args(["--seed", "1", "--accounts", "16", "--chain-id", "TESTNET"])
-            .args(["--start-time", &START.to_string(), "--timeout", "600"])
-            .args(["--port", &port.to_string(), "--account-class-custom"])
-            .arg(account)
+        let made = classes(built, settings, true)?;
+        let class = made.iter().find(|c| c.name == "Account");
+        fs::write(&account, &class.context("account")?.sierra)?;
+        let mut command = Command::new("starknet-devnet");
+        command
+            .args(["--seed", "1", "--accounts", "1", "--chain-id", "TESTNET"])
+            .args(["--initial-balance", "10000000000000000000000"])
+            .args(["--timeout", "600", "--port", &port.to_string()])
+            .arg("--account-class-custom")
+            .arg(account);
+        match copy {
+            true => {
+                let prices = Chain::new(SEPOLIA, Felt::ZERO, 0)?.prices()?;
+                let names = [
+                    "--gas-price-fri",
+                    "--data-gas-price-fri",
+                    "--l2-gas-price-fri",
+                ];
+                for (name, price) in names.iter().zip(prices) {
+                    command.args([name, &price.to_string().as_str()]);
+                }
+                command.args(["--fork-network", SEPOLIA]);
+            }
+            false => {
+                command.args(["--start-time", &START.to_string()]);
+            }
+        }
+        let mut process = command
             .stdout(Stdio::from(log.try_clone()?))
             .stderr(Stdio::from(log))
             .stdin(Stdio::null())
             .spawn()
             .context("starknet-devnet is not installed")?;
-        let made = Self::deploy(folder, built, &settings, port, process.id());
+        let id = Some(process.id());
+        let rpc = format!("http://127.0.0.1:{port}/rpc");
+        let made = first_account(port)
+            .and_then(|payer| Self::deploy(folder, built, settings, rpc, payer, copy, id));
         if made.is_err() {
             process.kill()?;
         }
         made
     }
 
+    /// Deploys to Sepolia, and only what was approved. `payer` pays for it and
+    /// for the new accounts of all roles.
+    pub fn sepolia(folder: &Path, built: &Path, approved: &Release, payer: Key) -> Result<Self> {
+        let settings = approved.settings()?;
+        let release = Release::new(&settings, &classes(built, &settings, false)?)?;
+        ensure!(
+            release == *approved,
+            "the build is not the approved release"
+        );
+        Self::deploy(folder, built, &settings, SEPOLIA.into(), payer, true, None)
+    }
+
+    /// Whatever is there already stays, so this can be run again after a stop.
     fn deploy(
         folder: &Path,
         built: &Path,
         settings: &Settings,
-        port: u16,
-        process: u32,
+        rpc: String,
+        payer: Key,
+        public: bool,
+        process: Option<u32>,
     ) -> Result<Self> {
-        let mut tries = 0;
-        let accounts = loop {
-            match control(port, "devnet_getPredeployedAccounts", json!({})) {
-                Ok(accounts) => break accounts,
-                Err(e) if tries == 300 => return Err(e.context("the network does not answer")),
-                Err(_) => std::thread::sleep(Duration::from_millis(200)),
-            }
-            tries += 1;
-        };
-        let accounts = accounts.as_array().context("accounts")?.iter().map(|a| {
-            let felt =
-                |name: &str| anyhow::Ok(Felt::from_hex(a[name].as_str().context("account")?)?);
-            Ok(Key {
-                address: felt("address")?,
-                key: felt("private_key")?,
-            })
-        });
-        let accounts: Vec<_> = accounts.collect::<Result<_>>()?;
-        let owner = accounts[10];
-        let rpc = format!("http://127.0.0.1:{port}/rpc");
-        let chain = Chain::new(&rpc, Felt::ZERO, 0)?;
-        let declare = |folder: &Path, name: &str| -> Result<Felt> {
-            let class = sierra(&folder.join(format!("{name}.sierra.json")))?;
-            let casm = fs::read(folder.join(format!("{name}.casm.json")))?;
-            let hash = chain.declare(&owner, class.to_string().as_bytes(), &casm);
-            hash.with_context(|| format!("{}/{name}", folder.display()))
-        };
-
-        let prover = Prover::new(built.into(), settings);
-        declare(&prover.circuit("keys"), "library")?;
-        let verifiers = CIRCUITS.map(|name| declare(&prover.circuit(name), "verifier"));
-        let verifiers = verifiers.into_iter().collect::<Result<Vec<_>>>()?;
-        let different: BTreeSet<_> = verifiers.iter().collect();
         ensure!(
-            different.len() == CIRCUITS.len(),
-            "two circuits have the same verifier"
+            !folder.join("network.json").exists(),
+            "{} has a vault",
+            folder.display()
         );
-        let contracts = built.join("contracts");
-        let classes = ["TestAsset", "ProofRouter", "GardenVault"].map(|n| declare(&contracts, n));
-        let [asset, router, vault] = classes;
-        let (asset, router, vault) = (asset?, router?, vault?);
-        let token = chain.deploy(&owner, asset, 1, Args::new().felt(owner.address))?;
-        let routes = chain.deploy(&owner, router, 1, Args::new().felts(&verifiers))?;
+        let made = classes(built, settings, process.is_some())?;
+        let release = Release::new(settings, &made)?;
+        let chain = Chain::new(&rpc, Felt::ZERO, 0)?;
+        let left = || chain.strk(payer.address);
+        let start = left()?;
 
-        let mut args = Args::new()
-            .felt(token)
-            .felt(asset)
-            .felt(routes)
-            .felt(router);
-        for value in settings.values() {
-            args = args.felt(*value);
+        for class in &made {
+            let before = left()?;
+            chain
+                .declare(&payer, &class.sierra, &class.casm)
+                .with_context(|| class.name)?;
+            println!("declared {:<14}{:>14}", class.name, strk(before - left()?));
         }
-        for role in &accounts[..4] {
-            args = args.felt(role.address);
+
+        let class = release.class("Account")?;
+        let keys = accounts(folder, class)?;
+        let mut calls = vec![];
+        for (key, whole) in keys.iter().zip(STRK_EACH) {
+            if chain.class_at(key.address)?.is_none() {
+                calls.push(deployment(class, &owner_of(key)));
+                let amount = u128::from(whole) * 10u128.pow(18);
+                let args = Args::new().felt(key.address).felt(amount).felt(0u64);
+                calls.push(call(STRK, "transfer", args));
+            }
         }
-        let seat = |args: Args, (i, k): &(usize, Key)| {
-            args.felt(k.address).point(jubjub::public(&promise_key(*i)))
+        if !calls.is_empty() {
+            chain.submit(&payer, calls).context("accounts")?;
+        }
+
+        let mut deployment = Deployment {
+            place: Place {
+                rpc,
+                vault: Felt::ZERO,
+                first: 0,
+            },
+            token: Felt::ZERO,
+            router: Felt::ZERO,
+            holder: payer.address,
+            funder: keys[0].address,
+            issuer: keys[1].address,
+            catalog: keys[2].address,
+            guardian: keys[3].address,
+            operators: keys[4..7].iter().map(Operator::new).collect(),
+            replicas: keys[7..10].iter().map(|k| k.address).collect(),
+            release,
         };
-        let operators: Vec<_> = accounts[4..7].iter().copied().enumerate().collect();
-        let replicas: Vec<_> = accounts[7..10].iter().map(|k| k.address).collect();
-        let args = args.list(&operators, seat).felts(&replicas);
-        let vault = chain.deploy(&owner, vault, 1, args).context("vault")?;
-        let first = chain.height()?;
+        let deploy = |name: &str, args: &Args, release: &Release| {
+            let made = chain.deploy(&payer, release.class(name)?, args);
+            made.with_context(|| name.to_string())
+        };
+        let release = deployment.release.clone();
+        deployment.token = deploy("TestAsset", &deployment.token_args(), &release)?;
+        deployment.router = deploy("ProofRouter", &deployment.router_args()?, &release)?;
+        deployment.place.vault = deploy("GardenVault", &deployment.vault_args()?, &release)?;
+        deployment.place.first = chain.born(deployment.place.vault)?;
 
+        let given: u64 = STRK_EACH.iter().sum::<u64>() * 1000;
+        println!(
+            "the deployment took {} from {:#x}, with {} for the {} accounts",
+            strk(start - left()?),
+            payer.address,
+            strk(given),
+            keys.len()
+        );
         let network = Self {
-            place: Place { rpc, vault, first },
-            token,
             built: fs::canonicalize(built)?,
-            funder: accounts[0],
-            issuer: accounts[1],
-            catalog: accounts[2],
-            guardian: accounts[3],
-            operators: accounts[4..7].to_vec(),
-            replicas: accounts[7..10].to_vec(),
-            others: accounts[10..].to_vec(),
+            payer,
+            funder: keys[0],
+            issuer: keys[1],
+            catalog: keys[2],
+            guardian: keys[3],
+            operators: keys[4..7].to_vec(),
+            replicas: keys[7..10].to_vec(),
+            members: keys[10..].to_vec(),
+            public,
             process,
+            deployment,
         };
-        files::write(&folder.join("place.json"), &network.place)?;
+        files::write(&folder.join("deployment.json"), &network.deployment)?;
         files::write(&folder.join("network.json"), &network)?;
         Ok(network)
     }
 
-    /// Moves the clock forward to `time`, in seconds, and makes a block.
+    /// Waits until `time`, in seconds, or moves the clock of a local network.
     pub fn move_to(&self, time: u64) -> Result<()> {
-        let now = self.place.chain()?.now()?;
-        ensure!(time > now, "the network is already at {now}");
-        let params = json!({"time": time, "generate_block": true});
-        control(self.port()?, "devnet_setTime", params)?;
-        let now = self.place.chain()?.now()?;
-        ensure!(now >= time, "the network stays at {now}");
+        let chain = self.deployment.place.chain()?;
+        while chain.now()? < time {
+            match self.process {
+                Some(_) => {
+                    let params = json!({"time": time, "generate_block": true});
+                    control(self.port()?, "devnet_setTime", params)?;
+                }
+                None => std::thread::sleep(Duration::from_secs(5)),
+            }
+        }
         Ok(())
     }
     /// The whole network as it is now, for `load`.
@@ -239,7 +277,10 @@ impl Network {
         control(self.port()?, "devnet_load", json!({"dump": saved})).map(|_| ())
     }
     pub fn stop(&self) -> Result<()> {
-        let id = self.process.to_string();
+        let Some(id) = self.process else {
+            bail!("a public network cannot be stopped");
+        };
+        let id = id.to_string();
         let name = Command::new("ps")
             .args(["-p", &id, "-o", "comm="])
             .output()?
@@ -249,4 +290,52 @@ impl Network {
         Command::new("kill").arg(id).status()?;
         Ok(())
     }
+}
+
+/// The account that a local network starts with.
+fn first_account(port: u16) -> Result<Key> {
+    let mut tries = 0;
+    let accounts = loop {
+        match control(port, "devnet_getPredeployedAccounts", json!({})) {
+            Ok(accounts) => break accounts,
+            Err(e) if tries == 300 => return Err(e.context("the network does not answer")),
+            Err(_) => std::thread::sleep(Duration::from_millis(200)),
+        }
+        tries += 1;
+    };
+    let read = |name: &str| {
+        let value = accounts[0][name].as_str().context("account")?;
+        anyhow::Ok(Felt::from_hex(value)?)
+    };
+    Ok(Key {
+        address: read("address")?,
+        key: read("private_key")?,
+    })
+}
+
+/// The argument of an account's constructor.
+fn owner_of(key: &Key) -> Args {
+    Args::new().felt(key.public())
+}
+
+/// New accounts with keys of their own. They are written down before anything
+/// is paid to them, and stay the same when the deployment is run again.
+fn accounts(folder: &Path, class: Felt) -> Result<Vec<Key>> {
+    let file = folder.join("accounts.json");
+    if let Some(keys) = files::read(&file)? {
+        return Ok(keys);
+    }
+    let new = |_| {
+        let mut key = Key {
+            address: Felt::ZERO,
+            key: felt(random()?),
+        };
+        key.address = address(class, &owner_of(&key));
+        Ok(key)
+    };
+    let keys: Vec<Key> = STRK_EACH.iter().map(new).collect::<Result<_>>()?;
+    fs::create_dir_all(folder)?;
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
+    files::write(&file, &keys)?;
+    Ok(keys)
 }

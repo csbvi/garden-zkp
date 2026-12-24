@@ -17,7 +17,7 @@ Garden ZKP is a vault protocol for Starknet that keeps balances private and prov
 - Members enter a node, move their balance to another member, or redeem it at par.
 - An entry fee of 8% to 20% goes to the members already behind that node.
 
-**Rewards** come from money paid into the vault for that day. The proof divides it by a private list of scores. When a node's owner earns, 20% goes to the members behind the node, in proportion to their balances. Rewards vest over 125 to 800 days.
+**Rewards** come from money paid into the vault for that day. The proof divides it by a private list of scores. When a node's owner earns, 10% to 50% goes to the members behind the node, in proportion to their balances. Each round fixes its own percentage when it opens. Rewards vest over 125 to 800 days.
 
 ## How a day settles
 

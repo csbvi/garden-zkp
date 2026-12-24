@@ -13,7 +13,7 @@ use crate::support::{
 
 fn vacant(node: u64) -> u256 {
     let fields = array![
-        (node, 8), (0, 8), (0, 32), (0, 8), (0, 16), (2000, 16), (800, 16), (0, 32), (0, 8),
+        (node, 8), (0, 8), (0, 32), (0, 8), (0, 16), (0, 16), (800, 16), (0, 32), (0, 8),
     ];
     chain('ENTRY', array![pack(fields.span())].span())
 }

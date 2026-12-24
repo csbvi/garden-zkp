@@ -31,7 +31,7 @@ pub impl EntryImpl of EntryTrait {
             round,
             seeder: 0,
             fee: 0,
-            payback: settings.payback_bps,
+            payback: 0,
             duration: settings.no_round_days,
             release: 0,
             phase: NONE,
@@ -79,9 +79,12 @@ pub impl EntryImpl of EntryTrait {
             assert(next.owner != 0 && next.seeder != 0, 'owner');
             assert(next.fee >= settings.fee_min_bps && next.fee <= settings.fee_max_bps, 'fee');
             assert(
-                next.duration == duration(next.fee)
-                    && next.payback == settings.payback_bps
-                    && next.release == settings.release_days,
+                next.payback >= settings.payback_min_bps
+                    && next.payback <= settings.payback_max_bps,
+                'payback',
+            );
+            assert(
+                next.duration == duration(next.fee) && next.release == settings.release_days,
                 'terms',
             );
         } else {

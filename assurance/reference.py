@@ -22,12 +22,12 @@ def need(condition, why):
 
 
 def vacant(node, owner=0, round=0):
-    return Entry(node, owner, round, 0, 0, 2000, 800, 0, 0)
+    return Entry(node, owner, round, 0, 0, 0, 800, 0, 0)
 
 
-def opened(node, owner, round, seeder, fee):
+def opened(node, owner, round, seeder, fee, payback):
     # 125 days at 20% and 800 at 8%, rounded to the nearest day.
-    return Entry(node, owner, round, seeder, fee, 2000, 125 + ((2000 - fee) * 675 + 600) // 1200, 0, 1)
+    return Entry(node, owner, round, seeder, fee, payback, 125 + ((2000 - fee) * 675 + 600) // 1200, 0, 1)
 
 
 class Note:
@@ -77,7 +77,8 @@ class Reference:
                 need(old.phase in (0, 3), "phase")
                 need(e.owner and e.seeder and (old.phase == 0 or e.owner == old.owner), "owner")
                 need(e.round > old.round and 800 <= e.fee <= 2000, "round")
-                need(e == opened(e.node, e.owner, e.round, e.seeder, e.fee), "terms")
+                need(1000 <= e.payback <= 5000, "payback")
+                need(e == opened(e.node, e.owner, e.round, e.seeder, e.fee, e.payback), "terms")
             else:
                 need((old.phase, e.phase) in ((1, 1), (1, 2), (2, 2), (2, 3)), "phase")
                 need(e.phase != 3 or closing[e.node] >= self.closing_days, "closing days")
@@ -277,7 +278,7 @@ class Reference:
             gross = pot * p // everyone if everyone else 0
             used += gross
             backing = sum(a[1 + node] for a in day.accounts if a) if node is not None else 0
-            payback = gross * 2000 // 10000 if backing else 0
+            payback = gross * day.catalog[node].payback // 10000 if backing else 0
             shares[member][-1] = gross - payback
             if backing:
                 parts = [payback * a[1 + node] // backing if a else 0 for a in day.accounts]

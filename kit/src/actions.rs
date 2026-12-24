@@ -65,8 +65,9 @@ pub struct Quote {
     pub fee: u64,
     /// Principal in the node afterwards. It can be redeemed one for one.
     pub principal: u64,
-    /// How long shares of the owner's earnings vest.
-    pub vesting_days: Option<u64>,
+    /// The backers' part of the owner's earnings in hundredths of a percent, and
+    /// how many days their shares vest.
+    pub earnings: Option<(u64, u64)>,
 }
 
 impl fmt::Display for Quote {
@@ -75,10 +76,13 @@ impl fmt::Display for Quote {
         if self.principal > 0 {
             write!(f, " Principal {}, redeemable one for one.", self.principal)?;
         }
-        if let Some(days) = self.vesting_days {
+        if let Some((part, days)) = self.earnings {
             write!(
                 f,
-                " Shares of the owner's earnings vest over {days} days. They may be zero."
+                " Backers together get {}.{:02}% of the owner's earnings, vesting over {days} days. \
+                 It may be zero.",
+                part / 100,
+                part % 100
             )?;
         }
         Ok(())
@@ -211,7 +215,7 @@ impl Wallet {
             amount,
             fee,
             principal: if opens { amount - fee } else { 0 },
-            vesting_days: entry.filter(|_| opens).map(|e| e.duration),
+            earnings: entry.filter(|_| opens).map(|e| (e.payback, e.duration)),
         })
     }
 

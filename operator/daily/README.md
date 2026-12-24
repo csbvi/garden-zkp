@@ -58,10 +58,10 @@ Put a file in `office/` and the program acts on it once:
 | File | Example |
 | --- | --- |
 | `funding/DAY.json` | `8000000` |
-| `catalog/DAY.json`, before that day starts | `[{"Round": {"node": 0, "owner": 0, "seeder": 1, "number": 1, "fee": 2000}}]` or `[{"Phase": {"node": 0, "phase": 2}}]` |
+| `catalog/DAY.json`, before that day starts | `[{"Round": {"node": 0, "owner": 0, "seeder": 1, "number": 1, "fee": 2000, "payback": 2000}}]` or `[{"Phase": {"node": 0, "phase": 2}}]` |
 | `scores/NAME.json` | `{"day": 20834, "points": [1, 0, 0, 0], "correction": null}`. An amount in `correction` makes it a funded correction. |
 
-Owners, seeders and points go by member position, counted from 0.
+Owners, seeders and points go by member position, counted from 0. `fee` and `payback` are in hundredths of a percent. `payback` is the backers' part of what the owner earns, from 1000 to 5000, and 2000 when left out. Both are fixed while the round runs.
 
 ## How it works
 

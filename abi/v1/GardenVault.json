@@ -99,7 +99,11 @@
         "type": "core::integer::u16"
       },
       {
-        "name": "payback_bps",
+        "name": "payback_min_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "payback_max_bps",
         "type": "core::integer::u16"
       },
       {

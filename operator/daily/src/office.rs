@@ -15,6 +15,11 @@ pub struct Scores {
     pub correction: Option<u64>,
 }
 
+/// The backers' part of what an owner earns when a round names none, 20%.
+fn payback() -> u64 {
+    2_000
+}
+
 /// One node's terms for a day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Terms {
@@ -25,6 +30,8 @@ pub enum Terms {
         seeder: u64,
         number: u64,
         fee: u64,
+        #[serde(default = "payback")]
+        payback: u64,
     },
     /// The next phase of the current round: 2 closing or 3 ended.
     Phase { node: u64, phase: u64 },
@@ -39,7 +46,8 @@ impl Terms {
                 seeder,
                 number,
                 fee,
-            } => Entry::round(shape, node, owner + 1, number, seeder + 1, fee),
+                payback,
+            } => Entry::round(shape, node, owner + 1, number, seeder + 1, fee, payback),
             Self::Phase { node, phase } => Entry {
                 phase,
                 ..*before.get(node as usize).context("no such node")?

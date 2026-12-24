@@ -4,4 +4,5 @@ pub mod journal;
 pub mod network;
 pub mod office;
 pub mod program;
+pub mod release;
 pub mod state;

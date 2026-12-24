@@ -17,7 +17,8 @@ pub struct Settings {
     pub note_depth: u32,
     pub fee_min_bps: u16,
     pub fee_max_bps: u16,
-    pub payback_bps: u16,
+    pub payback_min_bps: u16,
+    pub payback_max_bps: u16,
     pub no_round_days: u16,
     pub release_days: u32,
     pub closing_days: u32,
@@ -78,7 +79,8 @@ pub const FULL: Settings = Settings {
     note_depth: 32,
     fee_min_bps: 800,
     fee_max_bps: 2000,
-    payback_bps: 2000,
+    payback_min_bps: 1000,
+    payback_max_bps: 5000,
     no_round_days: 800,
     release_days: 0,
     closing_days: 30,
@@ -100,16 +102,16 @@ pub const DECISIONS: u32 = 6;
 pub const EXIT_NOTES: u32 = 7;
 pub const KEY_DEPTH: u32 = 8;
 pub const NOTE_DEPTH: u32 = 10;
-pub const MIN_DEPOSIT: u32 = 18;
-pub const DAY: u32 = 25;
-pub const ADMISSION_END: u32 = 26;
-pub const LOCK: u32 = 27;
-pub const LOCK_END: u32 = 28;
-pub const CHALLENGE_END: u32 = 29;
-pub const SEAL_END: u32 = 30;
-pub const GRACE: u32 = 31;
-pub const KEY_OVERLAP: u32 = 32;
-pub const COUNT: u32 = 33;
+pub const MIN_DEPOSIT: u32 = 19;
+pub const DAY: u32 = 26;
+pub const ADMISSION_END: u32 = 27;
+pub const LOCK: u32 = 28;
+pub const LOCK_END: u32 = 29;
+pub const CHALLENGE_END: u32 = 30;
+pub const SEAL_END: u32 = 31;
+pub const GRACE: u32 = 32;
+pub const KEY_OVERLAP: u32 = 33;
+pub const COUNT: u32 = 34;
 
 #[inline(never)]
 fn padded(count: u32, depth: u32) -> bool {
@@ -149,7 +151,8 @@ pub impl SettingsImpl of SettingsTrait {
         assert(s.note_depth > 0 && s.note_depth <= 32, 'note depth');
         // The duration formula is defined over this range of fees.
         assert(s.fee_min_bps == 800 && s.fee_max_bps == 2000, 'fees');
-        assert(s.payback_bps <= 10000 && s.min_deposit > 0, 'policy');
+        assert(s.payback_min_bps <= s.payback_max_bps && s.payback_max_bps <= 10000, 'payback');
+        assert(s.min_deposit > 0, 'policy');
         assert(
             s.replicas == 3
                 && s.required == 2

@@ -26,7 +26,8 @@
   "policy": {
     "fee_min_bps": 800,
     "fee_max_bps": 2000,
-    "payback_bps": 2000,
+    "payback_min_bps": 1000,
+    "payback_max_bps": 5000,
     "no_round_days": 800,
     "release_days": 0,
     "closing_days": 30
@@ -156,7 +157,8 @@
     "capacity.note_depth",
     "policy.fee_min_bps",
     "policy.fee_max_bps",
-    "policy.payback_bps",
+    "policy.payback_min_bps",
+    "policy.payback_max_bps",
     "policy.no_round_days",
     "policy.release_days",
     "policy.closing_days",

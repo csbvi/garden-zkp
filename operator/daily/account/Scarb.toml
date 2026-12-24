@@ -1,5 +1,5 @@
-# The published account that every local test account uses. Its class is newer
-# than the 1.7.0 that a full close needs.
+# The published account that every role and member of a test deployment uses. Its
+# class is newer than the 1.7.0 that a full close needs.
 [package]
 name = "account"
 version = "0.1.0"
@@ -12,4 +12,5 @@ openzeppelin_presets = "=4.0.1"
 
 [[target.starknet-contract]]
 sierra = true
+casm = true
 build-external-contracts = ["openzeppelin_presets::account::AccountUpgradeable"]
