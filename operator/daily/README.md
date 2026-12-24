@@ -70,6 +70,7 @@ Owners, seeders and points go by member position, counted from 0.
 - **State.** `state.rs` applies the vault's events to the model, with the inputs of each close from the journal. After new events it compares every root and total with the vault.
 - **Same work, same result.** All random values follow from one secret and a name. A close that is computed again after a stop gives the same bulletin. A replica refuses a second bulletin with the same attempt value.
 - **One transaction, once.** `journal.rs` stores the hash before sending. After a stop it looks for that transaction, and sends again only with the same nonce, so at most one can happen.
+- **First come, first slot.** Requests are answered in the order of their file times. Copy or restore a running folder with its times (`cp -pR`): a member's orders have rising numbers, and one that comes after a later one is not carried out.
 - **Missed days.** A day that was not locked or sealed in time, or that a member contested, is closed without orders once it is over.
 - **Bad requests.** A request that cannot be read, or an order that no close could open, is refused before it takes a slot. The model decides which orders fit, in `Vault::admits`. Orders from anyone but an active member with the current keys are refused too.
 

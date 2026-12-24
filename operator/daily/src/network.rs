@@ -226,7 +226,10 @@ impl Network {
         let now = self.place.chain()?.now()?;
         ensure!(time > now, "the network is already at {now}");
         let params = json!({"time": time, "generate_block": true});
-        control(self.port()?, "devnet_setTime", params).map(|_| ())
+        control(self.port()?, "devnet_setTime", params)?;
+        let now = self.place.chain()?.now()?;
+        ensure!(now >= time, "the network stays at {now}");
+        Ok(())
     }
     /// The whole network as it is now, for `load`.
     pub fn save(&self) -> Result<Value> {

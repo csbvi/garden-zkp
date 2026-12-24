@@ -258,7 +258,7 @@ impl Program {
                 },
             };
             self.desk.settle(&id, &reply)?;
-            self.journal.changed()?;
+            self.journal.changed(&format!("the answer to {id}"))?;
             return Ok(did(format!("{what} request {}", &id[..8])));
         }
         Ok(None)
@@ -408,10 +408,7 @@ impl Program {
             "points"
         );
         let root = posted.root(self.state.vault.ctx);
-        let file = scores_file(root);
-        if self.journal.read::<Posted>(&file)?.is_none() {
-            self.journal.write(&file, &posted)?;
-        }
+        self.journal.write(&scores_file(root), &posted)?;
         let (kind, amount) = (u64::from(scores.correction.is_some()), scores.correction);
         let start = || Args::new().felt(scores.day);
         let whole = || start().felt(kind).felt(amount.unwrap_or(0)).wide(root);
@@ -590,7 +587,7 @@ impl Program {
         if self.journal.read::<bool>(&stored)?.is_none() {
             for replica in &self.replicas {
                 if keep(replica, &computed.bulletin)? {
-                    self.journal.changed()?;
+                    self.journal.changed(&format!("a replica of {name}"))?;
                 }
             }
             self.journal.write(&stored, &true)?;

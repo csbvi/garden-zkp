@@ -20,13 +20,13 @@ pub struct Journal {
     pub limit: Cell<Option<u64>>,
 }
 
-/// The program reached its limit.
+/// The program reached its limit with this change.
 #[derive(Debug)]
-pub struct Stopped;
+pub struct Stopped(pub String);
 
 impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "stopped by its limit")
+        write!(f, "stopped after {}", self.0)
     }
 }
 impl std::error::Error for Stopped {}
@@ -61,9 +61,9 @@ impl Journal {
     }
 
     /// Call after every change that outlives the program.
-    pub fn changed(&self) -> Result<()> {
+    pub fn changed(&self, what: &str) -> Result<()> {
         match self.limit.get() {
-            Some(1) => return Err(Stopped.into()),
+            Some(1) => return Err(Stopped(what.into()).into()),
             left => self.limit.set(left.map(|n| n - 1)),
         }
         Ok(())
@@ -71,9 +71,14 @@ impl Journal {
     pub fn read<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>> {
         files::read(&self.folder.join(format!("{name}.json")))
     }
+    /// Writing what is there already is no change.
     pub fn write(&self, name: &str, value: &impl Serialize) -> Result<()> {
-        files::write(&self.folder.join(format!("{name}.json")), value)?;
-        self.changed()
+        let value = serde_json::to_value(value)?;
+        if self.read(name)?.as_ref() == Some(&value) {
+            return Ok(());
+        }
+        files::write(&self.folder.join(format!("{name}.json")), &value)?;
+        self.changed(name)
     }
 
     pub fn is_done(&self, name: &str) -> Result<bool> {
@@ -107,11 +112,11 @@ impl Journal {
                 files::write(&self.folder.join(format!("{file}.json")), sent)?;
                 match resend {
                     true => Ok(()),
-                    false => self.changed(),
+                    false => self.changed(&file),
                 }
             });
             receipt = Some(made.with_context(|| name.to_string())?);
-            self.changed()?;
+            self.changed(&file)?;
         }
         let mut sent = sent.context("sent")?;
         sent.done = true;

@@ -84,7 +84,7 @@ jobs:
   story:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -105,5 +105,6 @@ jobs:
           path: ${{ runner.temp }}/built
           merge-multiple: true
       - run: bash operator/daily/story.sh "$RUNNER_TEMP/built"
+        timeout-minutes: 25
       - if: failure()
         run: tail -c 20000 "$RUNNER_TEMP/story.log"

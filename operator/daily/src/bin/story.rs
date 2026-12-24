@@ -7,6 +7,7 @@ use daily::office::{Scores, Terms};
 use daily::program::{Did, Next, Program};
 use serde_json::Value;
 use starknet_rust::core::types::{Call, Felt};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,6 +27,8 @@ use vault_model::vault::Placed;
 const HOUR: u64 = 3_600;
 /// Test tokens for each member and the funder.
 const GIFT: u64 = 40_000_000;
+/// Far more lasting changes than the program makes without a pause.
+const MOST_STOPS: u32 = 200;
 /// Members by position. The first owns node 0, the second backs it from the
 /// start, the third enters later and the last only contributes.
 const OWNER: usize = 0;
@@ -109,7 +112,10 @@ impl Story {
                     self.program.journal.limit.set(None);
                     return Ok(until);
                 }
-                Err(e) if e.is::<Stopped>() => stops += 1,
+                Err(e) if e.is::<Stopped>() => {
+                    stops += 1;
+                    ensure!(stops < MOST_STOPS, "no progress in {stops} starts: {e}");
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -145,6 +151,8 @@ impl Story {
                 line(&format!("day {day} is closed"), None, None);
                 return self.check();
             }
+            let deadline = self.program.state.status.deadline;
+            ensure!(until <= deadline, "day {day} does not close");
             self.network.move_to(until)?;
         }
     }
@@ -404,7 +412,7 @@ impl Story {
         let saved = self.folder.with_extension("saved");
         let copy = |from: &Path, to: &Path| {
             let _ = fs::remove_dir_all(to);
-            let done = Command::new("cp").arg("-R").args([from, to]).status()?;
+            let done = Command::new("cp").arg("-pR").args([from, to]).status()?;
             ensure!(done.success(), "copy");
             anyhow::Ok(())
         };
@@ -419,7 +427,23 @@ impl Story {
         self.interrupted = true;
         act(self)?;
         self.interrupted = false;
-        ensure!(once == self.result()?, "a stop changed the result");
+        let again = self.result()?;
+        let names: BTreeSet<_> = once.keys().chain(again.keys()).collect();
+        for name in names {
+            let show = |all: &BTreeMap<String, String>| {
+                let value = all.get(name).map(String::as_str);
+                value
+                    .unwrap_or("nothing")
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            };
+            let (a, b) = (show(&once), show(&again));
+            ensure!(
+                once.get(name) == again.get(name),
+                "a stop changed {name}\nfrom {a}\nto {b}"
+            );
+        }
         fs::remove_dir_all(saved)?;
         Ok(())
     }
@@ -456,18 +480,30 @@ impl Story {
         Ok((accounts, self.program.chain.custody()?.total))
     }
 
-    /// Everything a day decides, and the replicas' files.
-    fn result(&self) -> Result<impl PartialEq> {
+    /// What must not depend on stops: roots, money, slots and bulletins.
+    fn result(&self) -> Result<BTreeMap<String, String>> {
         let (vault, chain) = (&self.program.state.vault, &self.program.chain);
-        let roots = (vault.ledger(), vault.note_root(), vault.key_root());
-        let mut files = vec![];
-        for replica in &self.program.replicas {
-            for file in fs::read_dir(replica.join("bulletins"))? {
-                files.push(file?.path());
+        let mut out = BTreeMap::new();
+        let mut add = |name: &str, value: String| out.insert(name.to_string(), value);
+        add("ledger root", vault.ledger().to_string());
+        add("note root", vault.note_root().to_string());
+        add("key root", vault.key_root().to_string());
+        add("custody", format!("{:?}", chain.custody()?));
+        for day in fs::read_dir(self.folder.join("journal/days"))? {
+            let file = day?.path().join("slots.json");
+            if file.exists() {
+                add(&file.display().to_string(), fs::read_to_string(&file)?);
             }
         }
-        files.sort();
-        Ok((roots, chain.custody()?, files))
+        for replica in &self.program.replicas {
+            for kind in ["bulletins", "slots"] {
+                for file in fs::read_dir(replica.join(kind))? {
+                    let file = file?.path();
+                    add(&file.display().to_string(), fs::read_to_string(&file)?);
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Pays a member's ticket and returns the calls that did it. `attack` tries
