@@ -55,7 +55,7 @@ pub fn settings(path: &Path, clock: &str) -> Result<Settings> {
 /// Everything that `build.py` made, in the order of declaration. `local` is for
 /// starknet-devnet. It takes the Sierra version from `contract_class_version`,
 /// where every class has 0.1.0, and would then count old Cairo steps instead of
-/// the gas of a public network. The change gives the classes other hashes.
+/// the gas of a public network. The hash of a class does not cover that field.
 pub fn classes(built: &Path, settings: &Settings, local: bool) -> Result<Vec<Class>> {
     let prover = Prover::new(built.into(), settings);
     let read = |name: &'static str, path: PathBuf| {

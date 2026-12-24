@@ -26,7 +26,7 @@ bash operator/daily/story.sh BUILT copy   # on a local copy of Starknet Sepolia
 
 `BUILT` is a folder outside the repository. The first build makes the proving keys and takes several minutes. The story gets its own network, on port 5077, and prints one line per step with the gas and the proving time. The [workflow](../../.github/workflows/program.yml) does both on GitHub.
 
-The copy starts from Sepolia's present state and prices, and nothing is sent to Sepolia. Its days last three hours. As on a public network, nothing there can be undone, so every day happens once and the story ends when the members have left with what is free. Then it prints what each account paid.
+The copy starts from Sepolia's present state and prices, and nothing is sent to Sepolia. Its days last three hours. As on a public network, nothing there can be undone, so every day happens once and the story ends when the members have left with what is free. Then it prints what each account paid. That is more than on Sepolia, because the copy counts old Cairo steps for the classes that Sepolia already has. The gas of each step on the new local network is exact.
 
 The story covers an empty vault, enrolment, deposits, funding, a seed, an entry, a transfer, a redemption, late scores, a claim, a withdrawal, a missed day, a day that a member contests, a key change, a forced exit, a correction, a freeze, late awards and everyone's exit. After each step the vault's roots, totals and token balance must equal the model's. At the end every unit is counted. It also checks that
 

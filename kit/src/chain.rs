@@ -7,9 +7,10 @@ use starknet_rust::accounts::{
 };
 use starknet_rust::core::types::contract::{CompiledClass, SierraClass};
 use starknet_rust::core::types::{
-    AddressFilter, BlockId, BlockTag, Call, ContractClass, EventFilter, ExecutionResult, Felt,
-    FunctionCall, InvokeTransaction, MaybePreConfirmedBlockWithTxHashes, ReceiptBlock,
-    StarknetError, Transaction, TransactionReceipt,
+    AddressFilter, BlockId, BlockTag, BroadcastedTransaction, Call, ContractClass, EventFilter,
+    ExecutionResult, FeeEstimate, Felt, FunctionCall, InvokeTransaction,
+    MaybePreConfirmedBlockWithTxHashes, ReceiptBlock, StarknetError, Transaction,
+    TransactionReceipt,
 };
 use starknet_rust::core::utils::{get_contract_address, get_selector_from_name};
 use starknet_rust::macros::felt;
@@ -47,6 +48,17 @@ macro_rules! bounded {
     }};
 }
 
+/// What an estimate may use. Networks allow a transaction less, and a
+/// declaration more than other transactions.
+const WIDEST: FeeEstimate = FeeEstimate {
+    l1_gas_consumed: 0,
+    l1_gas_price: 0,
+    l2_gas_consumed: 20_000_000_000,
+    l2_gas_price: 0,
+    l1_data_gas_consumed: 0,
+    l1_data_gas_price: 0,
+    overall_fee: 0,
+};
 /// The network charges older account classes more, and a full close would then
 /// not fit in a transaction.
 const OLDEST_CLASS: (u64, u64) = (1, 7);
@@ -373,8 +385,8 @@ impl Chain {
         SingleOwnerAccount::new(rpc, signer, who.address, id, ExecutionEncoding::New)
     }
     fn check_class(&self, who: &Key) -> Result<()> {
-        let class = self.wait(self.rpc.get_class_at(LATEST, who.address))?;
-        let ContractClass::Sierra(class) = class else {
+        let class = self.class_at(who.address)?.context("no such account")?;
+        let ContractClass::Sierra(class) = self.wait(self.rpc.get_class(LATEST, class))? else {
             bail!("account {:#x} has a Cairo 0 class", who.address);
         };
         let mut version = Reader::new(class.sierra_program[..2].to_vec());
@@ -387,6 +399,11 @@ impl Chain {
             OLDEST_CLASS.1
         );
         Ok(())
+    }
+
+    fn estimate(&self, query: BroadcastedTransaction) -> Result<FeeEstimate> {
+        self.wait(self.rpc.estimate_fee_single(query, [], LATEST))
+            .map_err(readable)
     }
 
     /// Asks for an estimate, which fails with the reason if the calls would, and
@@ -403,15 +420,14 @@ impl Chain {
     ) -> Result<Receipt> {
         self.check_class(who)?;
         let account = self.account(who);
-        let fee = self.wait(account.execute_v3(calls.clone()).estimate_fee());
-        let fee = fee.map_err(readable)?;
         let nonce = nonce.map_or_else(|| self.wait(account.get_nonce()), Ok)?;
-        let prepared = bounded!(account.execute_v3(calls).nonce(nonce), fee)
-            .prepared()
-            .map_err(|_| anyhow!("incomplete transaction"))?;
-        let hash = prepared.transaction_hash(false);
+        let widest = bounded!(account.execute_v3(calls.clone()).nonce(nonce), WIDEST).prepared();
+        let query = self.wait(prepared(widest)?.get_invoke_request(true, false))?;
+        let fee = self.estimate(BroadcastedTransaction::Invoke(query))?;
+        let sent = prepared(bounded!(account.execute_v3(calls).nonce(nonce), fee).prepared())?;
+        let hash = sent.transaction_hash(false);
         before(nonce, hash)?;
-        if let Err(error) = self.wait(prepared.send()) {
+        if let Err(error) = self.wait(sent.send()) {
             // It may have arrived although the answer did not.
             return self.outcome(hash)?.ok_or_else(|| readable(error));
         }
@@ -475,9 +491,12 @@ impl Chain {
         }
         let account = self.account(who);
         let (class, compiled) = (Arc::new(class.flatten()?), casm.class_hash()?);
-        let declaration = || account.declare_v3(class.clone(), compiled);
-        let fee = self.wait(declaration().estimate_fee());
-        let declaration = bounded!(declaration(), fee.map_err(readable)?);
+        let nonce = self.wait(account.get_nonce())?;
+        let declaration = || account.declare_v3(class.clone(), compiled).nonce(nonce);
+        let widest = prepared(bounded!(declaration(), WIDEST).prepared())?;
+        let query = self.wait(widest.get_declare_request(true, false))?;
+        let fee = self.estimate(BroadcastedTransaction::Declare(query))?;
+        let declaration = bounded!(declaration(), fee);
         let sent = self.wait(declaration.send()).map_err(readable)?;
         self.settled(sent.transaction_hash)?;
         Ok(hash)
@@ -491,6 +510,10 @@ impl Chain {
         }
         Ok(deployed)
     }
+}
+
+fn prepared<T, E>(transaction: Result<T, E>) -> Result<T> {
+    transaction.map_err(|_| anyhow!("incomplete transaction"))
 }
 
 fn readable(error: anyhow::Error) -> anyhow::Error {

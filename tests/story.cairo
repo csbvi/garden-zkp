@@ -140,7 +140,8 @@ fn before_the_rejections() -> (T, Span<felt252>) {
     t.members(4);
     t.fund(80_000_000);
     t.miss(1);
-    let entries = array![round(0, 1, 1, 2, 1500), round(1, 3, 4, 4, 800)];
+    let second = Entry { payback: 3500, ..round(1, 3, 4, 4, 800) };
+    let entries = array![round(0, 1, 1, 2, 1500), second];
     t.by(CATALOG).vault.publish_catalog(FIRST_DAY + 3, entries.span());
     t.at(3, 0).close(MISSED, Close { next_ledger_root: ledger_root, ..t.plan(0, 0) });
     // Member 1 collects, and member 4 joins.
