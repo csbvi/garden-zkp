@@ -31,6 +31,18 @@ python3 circuits/prove.py prove exit_small WORK --cairo
 
 `prove.py` makes its own keys, so its proofs protect nothing. The circuits workflow proves every small circuit and verifies it in Cairo. The full sizes run only on request.
 
+One run of the full sizes on GitHub's runners with 4 processors, 24 December 2026. Each proof was accepted in Cairo, and a changed statement was refused:
+
+| Circuit | Constraints | Compile | Test keys | Proof |
+| --- | ---: | ---: | ---: | ---: |
+| `close_full` | 3,054,165 | 724 s, 15.0 GiB | 593 s | 24.2 s, 3.7 GiB |
+| `award_full` | 1,429,147 | 178 s | 176 s | 10.2 s |
+| `exit_full` | 149,384 | 21 s | 24 s | 1.5 s |
+| `challenge_full` | 16,882 | 2 s | 6 s | 0.2 s |
+| `collect_full` | 12,979 | 3 s | 7 s | 0.2 s |
+
+One computer that knows every input made these proofs. The [capacity test](../assurance/capacity/README.md) measures three operators proving together.
+
 ## Rules for this code
 
 - A hint (`<--`) needs constraints that leave it one value. `Quotient` does this for every division.

@@ -35,7 +35,7 @@ The setup is made once for each circuit and not every day:
 | 64 | 3,374 s | 13,059 MiB | 1,549 MB |
 | 128 | 12,414 s | 33,597 MiB, about half of it swap | 2,936 MB |
 
-This is a throwaway setup by one computer. A real one needs a ceremony, which was not timed.
+This was a throwaway setup by one computer, through snarkjs. The tests now make their keys [directly](../../circuits/setup.cjs), which takes about 10 minutes and under 1 GiB for a circuit of 3 million constraints. A real setup needs a ceremony, which was not timed.
 
 ## Measured: the witness
 
@@ -69,7 +69,7 @@ These two rows scale the 128 run by its number of constraints. They leave out th
 ## What limits the size
 
 1. **Delay between operators,** unless independent work is sent together. This was the first thing to break.
-2. **Memory for the steps done once.** At 128 members the setup needs about 34 GB and planning the witness needs more than a 16 GB machine has.
+2. **Memory for the steps done once.** At 128 members a setup through snarkjs needs about 34 GB and planning the witness needs more than a 16 GB machine has.
 3. **Powers of two.** The prover rounds the circuit up to the next one. This circuit crosses into a new size after about 91, 198 and 412 members (calculated), and memory and time then rise in a step.
 4. **The record formats.** A member's position is packed in 8 bits, and the vault refuses 256 members or more. Going further needs a new version of the protocol, whatever the prover can do.
 
