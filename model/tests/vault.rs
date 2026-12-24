@@ -1,5 +1,6 @@
 use vault_model::encoding::*;
 use vault_model::field::{big, fr};
+use vault_model::record;
 use vault_model::rules::*;
 use vault_model::story::{Ask, World, FIRST_DAY};
 use vault_model::vault::*;
@@ -216,4 +217,96 @@ fn enrolments_go_before_waiting_key_changes() {
     };
     assert_eq!(served(w.close("second", Today::default())), [3, 4]);
     assert_eq!(served(w.close("third", Today::default())), [2, 1]);
+}
+
+#[test]
+fn members_read_back_what_a_close_writes() {
+    let mut w = World::new(&Settings::compact(), 2);
+    for m in w.members.clone() {
+        w.vault.keys_changed(m.leaf()).unwrap();
+    }
+    let deposits = (0..2).map(|m| w.deposit(m, 5_000_000)).collect();
+    let today = Today {
+        deposits,
+        ..Today::default()
+    };
+    w.close("deposits", today);
+    let ask = Ask {
+        who: 1,
+        action: WITHDRAW,
+        amount: 2_000_000,
+        recipient: fr(77u64),
+        ..Ask::default()
+    };
+    let slots = vec![None, w.place(ask)];
+    let today = Today {
+        slots,
+        ..Today::default()
+    };
+    let b = w.close("withdrawal", today).bulletin;
+    let key = [w.vault.holding(1).unwrap().seal.key, b.attempt];
+    let cipher = b.records[1].as_ref().unwrap();
+    let seen = record::open(&w.vault.shape, cipher, key, 2, 1).unwrap();
+    assert_eq!((seen.cash, seen.lp), (3_000_000, vec![0; 3]));
+    assert_eq!(seen.orders[0], None);
+    let done = seen.orders[1].as_ref().unwrap();
+    assert_eq!(
+        (done.reason, done.amount, done.other),
+        (0, 2_000_000, fr(77u64))
+    );
+    assert!(record::open(&w.vault.shape, cipher, key, 2, 2).is_err());
+}
+
+/// The operators promise a slot only for what a close can open, and only to a
+/// member it can belong to.
+#[test]
+fn intake_admits_only_what_a_close_can_carry() {
+    let (mut w, _) = world();
+    let count = w.vault.batches.len() - 1;
+    let claim = Ask {
+        who: 1,
+        action: CLAIM,
+        amount: 1,
+        note: Some(w.vault.position(count, 3 + 1)),
+        ..Ask::default()
+    };
+    let good = w.place(claim).unwrap();
+    assert!(good.opening.grant.is_some());
+    assert_eq!(w.vault.admits(&good), Ok(()));
+
+    let refused = |w: &World, change: &dyn Fn(&mut Placed)| {
+        let mut placed = good.clone();
+        change(&mut placed);
+        w.vault.admits(&placed).unwrap_err()
+    };
+    let lists: [&dyn Fn(&mut Grant); 4] = [
+        &|g| g.durations.truncate(3),
+        &|g| g.amounts.push(0),
+        &|g| (g.durations, g.amounts) = (vec![], vec![]),
+        // As many words as a close expects, in the wrong lists.
+        &|g| g.amounts.extend(g.durations.pop()),
+    ];
+    for change in lists {
+        let why = refused(&w, &|p| change(p.opening.grant.as_mut().unwrap()));
+        assert!(why.contains("nodes"));
+    }
+    assert!(refused(&w, &|p| p.order.day += fr(1u64)).contains("day"));
+    let strangers: [&dyn Fn(&mut Placed); 4] = [
+        &|p| p.opening.sender = None,
+        &|p| p.order.amount += fr(1u64),
+        &|p| p.order.index = fr(2u64),
+        &|p| p.order.index = -fr(1u64),
+    ];
+    for change in strangers {
+        assert!(refused(&w, change).contains("signed"));
+    }
+    // An old key, and a member whose first close is still to come.
+    let new = w.members[1].rotated(&mut w.draw);
+    w.vault.keys_changed(new.leaf()).unwrap();
+    assert!(refused(&w, &|_| {}).contains("signed"));
+    let late = Member::new(3, &mut w.draw);
+    w.vault.keys_changed(late.leaf()).unwrap();
+    w.members.push(late);
+    let early = w.place(Ask { who: 3, ..claim }).unwrap();
+    assert!(w.vault.admits(&early).is_err());
 }

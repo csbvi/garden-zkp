@@ -85,10 +85,12 @@ Cairo makes this practical. The vault, its hashing and the proof verification al
 | Part | State |
 | --- | --- |
 | [Specification](protocol/v1/README.md) | Version 1 is written. Sizes and times are provisional: 128 members and 8 nodes. |
-| [Vault and proof router](protocol/contracts.md) | Written and tested locally with a stand-in verifier. Not deployed. |
+| [Vault and proof router](protocol/contracts.md) | Written. Tested locally at the full size with a stand-in verifier, and at a small size with real proofs. Not deployed. |
 | [Circuits](circuits/README.md) | Written. CI proves each one at a small size and verifies the proof in Cairo. |
 | [Rust model](model/README.md) | Runs the full rules and writes the test vectors that the contracts and circuits must match. |
 | [Independent checks](assurance/README.md) | Compare the model with separate Python rules and published JavaScript cryptography. |
+| [Daily program](operator/daily/README.md) | Runs a vault day by day with real proofs on a local network. One program holds every key. For development only. |
+| [Member tool](kit/README.md) | What a member runs: orders, balance, payments, and leaving with only a backup and an archive. For development only. |
 | [Joint witness](operator/witness/README.md) | Three operators compute private values together. An experiment that the vault does not use yet. |
 | [Deployments](deployments/README.md) | One test token on Sepolia. There is no mainnet configuration. |
 

@@ -2,7 +2,7 @@
 //! for every group of rejection reasons.
 use crate::encoding::*;
 use crate::field::{fr, small, Fr};
-use crate::jubjub::{self, public, Point};
+use crate::jubjub::{self, public, Point, Signature};
 use crate::leaving::{small_part, Left, Public};
 use crate::rules::*;
 use crate::vault::*;
@@ -491,9 +491,9 @@ impl Case {
     }
 }
 
-/// Closes on the same state, each with four orders. Later orders in a close may
-/// depend on earlier ones.
-pub fn rejections(settings: &Settings) -> Vec<Step> {
+/// Three closes and a direct exit. Then the notes of members 1 to 3 from the
+/// first decision, and what the exit of member 1 left.
+fn eventful(settings: &Settings) -> (World, [u64; 4]) {
     // Member 4 joins too late to be active. Member 5 never joins.
     let mut w = World::new(settings, 6);
     let shape = w.shape();
@@ -528,7 +528,13 @@ pub fn rejections(settings: &Settings) -> Vec<Step> {
     w.left("collection", &left.expect("collection"));
     let remainder = w.newest(0);
     w.join("enrol", 4, None);
+    (w, [first, second, third, remainder])
+}
 
+/// Closes on the same state, each with four orders. Later orders in a close may
+/// depend on earlier ones.
+pub fn rejections(settings: &Settings) -> Vec<Step> {
+    let (mut w, [first, second, third, remainder]) = eventful(settings);
     let (one, max) = (fr(1u64), -fr(1u64));
     let (huge, asset) = (fr(u64::MAX) + one, w.vault.asset);
     let yesterday = fr(FIRST_DAY + 2);
@@ -718,6 +724,93 @@ pub fn rejections(settings: &Settings) -> Vec<Step> {
         .into_iter()
         .map(|(name, cases)| rejected(&w, name, cases))
         .collect()
+}
+
+/// Name, reason, order and what is wrong with its opening.
+type Opened = (&'static str, u64, Ask, fn(&mut Opening));
+
+/// Closes with orders that are signed well but opened badly, because nothing
+/// checks an opening but the operators and the circuit.
+pub fn openings(settings: &Settings) -> Vec<Step> {
+    let (w, [_, second, ..]) = eventful(settings);
+    let claim = Ask {
+        note: Some(second),
+        ..ask(2, CLAIM, 1_000)
+    };
+    let enter = ask(3, ENTER, 1_000_000);
+    let transfer = Ask {
+        recipient: fr(2u64),
+        ..ask(1, TRANSFER, 5_000)
+    };
+    let changes: Vec<Opened> = vec![
+        ("R off the curve", 1, enter, |o| {
+            sender(o).r = Point(fr(1u64), fr(1u64))
+        }),
+        ("R of order 2", 1, enter, |o| {
+            sender(o).r = Point(Fr::ZERO, -fr(1u64))
+        }),
+        ("S raised by the order", 1, enter, |o| {
+            sender(o).s += Fr::from(jubjub::order())
+        }),
+        ("largest S", 1, enter, |o| sender(o).s = -fr(1u64)),
+        ("second R off the curve", 6, transfer, |o| {
+            o.second.as_mut().expect("signed").r = Point(-fr(1u64), Fr::ZERO)
+        }),
+        ("second S too large", 6, transfer, |o| {
+            o.second.as_mut().expect("signed").s = -fr(1u64)
+        }),
+        ("claim without a note", 8, claim, |o| o.grant = None),
+        ("another secret", 8, claim, |o| o.nk = -fr(1u64)),
+        ("position with the right low bits", 8, claim, |o| {
+            o.position |= 1 << 63
+        }),
+        ("largest position", 8, claim, |o| o.position = u64::MAX),
+        ("paid more than granted", 8, claim, |o| {
+            grant(o).paid = u64::MAX
+        }),
+        ("a day to come", 8, claim, |o| grant(o).day = u64::MAX),
+        ("largest settlement", 8, claim, |o| {
+            grant(o).settlement = u64::MAX
+        }),
+        ("durations of 0", 8, claim, |o| grant(o).durations.fill(0)),
+        ("largest durations", 8, claim, |o| {
+            grant(o).durations.fill(u64::MAX)
+        }),
+        ("largest amounts", 8, claim, |o| {
+            grant(o).amounts.fill(u64::MAX)
+        }),
+        ("note on an entry", 0, enter, |o| {
+            o.position = u64::MAX;
+            o.nk = -fr(1u64);
+        }),
+    ];
+    let close = |four: &[Opened]| {
+        let mut w = w.clone();
+        w.steps.clear();
+        let mut slots = vec![];
+        for (_, _, ask, change) in four {
+            let mut placed = w.place_with(*ask, |_| {});
+            change(&mut placed.opening);
+            slots.push(Some(placed));
+        }
+        let names: Vec<_> = four.iter().map(|c| c.0).collect();
+        let today = Today {
+            slots,
+            ..Today::default()
+        };
+        let sealed = w.close(&names.join(", "), today);
+        for (outcome, (name, reason, ..)) in sealed.result.outcomes.iter().zip(four) {
+            assert_eq!(outcome.as_ref().expect("order").reason, *reason, "{name}");
+        }
+        w.steps.remove(0)
+    };
+    changes.chunks(4).map(close).collect()
+}
+fn sender(o: &mut Opening) -> &mut Signature {
+    o.sender.as_mut().expect("signed")
+}
+fn grant(o: &mut Opening) -> &mut Grant {
+    o.grant.as_mut().expect("claimed")
 }
 
 fn rejected(w: &World, name: &str, cases: Vec<Case>) -> Step {

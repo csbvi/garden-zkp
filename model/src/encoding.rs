@@ -100,6 +100,12 @@ pub fn triples(values: &[u64]) -> Vec<Fr> {
     values.chunks(3).map(word).collect()
 }
 
+/// The three fields of a word from `triples`.
+pub fn fields(word: Fr) -> [u64; 3] {
+    let digits = big(word).to_u64_digits();
+    std::array::from_fn(|i| digits.get(i).copied().unwrap_or(0))
+}
+
 fn mask(bits: &[bool]) -> u64 {
     bits.iter()
         .enumerate()

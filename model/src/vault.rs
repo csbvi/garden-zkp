@@ -251,11 +251,13 @@ impl Placed {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Deposit {
     pub amount: u64,
+    #[serde(with = "text")]
     pub target: Fr,
     /// Position and salt, when the operators can open the target.
+    #[serde(with = "text")]
     pub opening: Option<(usize, Fr)>,
 }
 
@@ -276,13 +278,14 @@ impl Posted {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Today {
     pub catalog: Vec<Entry>,
     pub funding: u64,
     pub deposits: Vec<Deposit>,
     /// `None` is an empty slot. Ignored on a missed day.
     pub slots: Vec<Option<Placed>>,
+    #[serde(with = "text")]
     pub forced: Vec<(usize, Fr)>,
     pub decisions: Vec<Posted>,
     pub missed: bool,
@@ -476,6 +479,9 @@ impl Vault {
     /// What was at a position when `count` batches had been appended.
     fn find(&self, position: u64, count: usize) -> Found {
         let depths = (self.batch_depth(), self.shape.note_depth);
+        // The circuit opens position 0 for one that is too large.
+        let inside = position >> (depths.0 + depths.1) == 0;
+        let position = if inside { position } else { 0 };
         let leaf = (position >> depths.0) as usize & ((1 << depths.1) - 1);
         let place = position as usize & ((1 << depths.0) - 1);
         let leaves: Vec<_> = self.batches[..count].iter().map(|b| b.leaf).collect();
@@ -496,6 +502,31 @@ impl Vault {
                 outer,
             },
         }
+    }
+
+    /// Whether a close can carry an order that an active member signed for the
+    /// open day. The operators ask before they promise a slot, because one order
+    /// that no close can open would cost everyone the day.
+    pub fn admits(&self, placed: &Placed) -> Result<()> {
+        let places = self.shape.nodes + 1;
+        let fits = |g: &Grant| g.durations.len() == places && g.amounts.len() == places;
+        if !placed.opening.grant.as_ref().is_none_or(fits) {
+            return Err("the claimed note is for another number of nodes");
+        }
+        if placed.order.day != fr(self.book.day()) {
+            return Err("the order is for another day");
+        }
+        let now = Lock {
+            keys: self.keys.clone(),
+            notes: self.batches.len(),
+            queued: 0,
+            empties: vec![],
+        };
+        let sender = small(placed.order.index).and_then(|i| self.book.accounts.get(i as usize));
+        if !matches!(sender, Some(Some(_))) || !self.open(placed, &now).0.authorized {
+            return Err("no active member signed the order with the current keys");
+        }
+        Ok(())
     }
 
     /// What the operators learn when they open one slot.

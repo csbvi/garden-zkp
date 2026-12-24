@@ -12,6 +12,7 @@ const USAGE: &str = "usage: vault-model vectors
 fn steps(settings: &Settings, circuit: &str) -> Vec<story::Step> {
     let mut steps = story::story(settings).steps;
     steps.extend(story::rejections(settings));
+    steps.extend(story::openings(settings));
     steps.retain(|s| matches!(&s.witness, Some((name, _)) if *name == circuit));
     steps
 }
