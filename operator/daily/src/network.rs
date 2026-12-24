@@ -21,8 +21,9 @@ use vault_model::field::ascii;
 use vault_model::poseidon::pair;
 use vault_model::vault::Draw;
 
-/// A public server of Starknet Sepolia.
-const SEPOLIA: &str = "https://starknet-sepolia-rpc.publicnode.com";
+/// A public server of Starknet Sepolia. Most others refuse a request as large as
+/// the declaration of a verifier.
+const SEPOLIA: &str = "https://starknet-sepolia.drpc.org";
 /// Ten minutes into the first day of the local network.
 const START: u64 = 20_833 * 86_400 + 600;
 /// The STRK that each new account gets for its transactions: funder, issuer,
@@ -107,7 +108,8 @@ impl Network {
         fs::write(&account, &class.context("account")?.sierra)?;
         let mut command = Command::new("starknet-devnet");
         command
-            .args(["--seed", "1", "--accounts", "1", "--chain-id", "TESTNET"])
+            .args(["--seed", "1", "--accounts", "1"])
+            .args(["--state-archive-capacity", "full"])
             .args(["--initial-balance", "10000000000000000000000"])
             .args(["--timeout", "600", "--port", &port.to_string()])
             .arg("--account-class-custom")
@@ -126,7 +128,7 @@ impl Network {
                 command.args(["--fork-network", SEPOLIA]);
             }
             false => {
-                command.args(["--start-time", &START.to_string()]);
+                command.args(["--chain-id", "TESTNET", "--start-time", &START.to_string()]);
             }
         }
         let mut process = command

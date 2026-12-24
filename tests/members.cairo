@@ -136,9 +136,7 @@ fn round(node: u8, number: u32, owner: u8, seeder: u8, fee: u16) -> Entry {
 }
 fn empty(node: u8, number: u32, owner: u8) -> Entry {
     let (fee, duration) = (0, 800);
-    Entry {
-        node, owner, round: number, seeder: 0, fee, payback: 0, duration, release: 0, phase: 0,
-    }
+    Entry { node, owner, round: number, seeder: 0, fee, payback: 0, duration, release: 0, phase: 0 }
 }
 fn leaf(e: Entry) -> u256 {
     let fields = array![
@@ -184,9 +182,9 @@ fn a_catalog_is_refused_for_each_broken_rule() {
         (Entry { round: 0, ..good }, 'round'), (Entry { fee: 799, ..good }, 'fee'),
         (Entry { fee: 2001, ..good }, 'fee'), (Entry { duration: 405, ..good }, 'terms'),
         (Entry { payback: 999, ..good }, 'payback'), (Entry { payback: 5001, ..good }, 'payback'),
-        (Entry { release: 1, ..good }, 'terms'),
-        (Entry { phase: CLOSING, ..good }, 'phase'), (Entry { phase: ENDED, ..good }, 'phase'),
-        (Entry { phase: 4, ..good }, 'entry'), (Entry { round: 1, ..empty(0, 0, 1) }, 'vacant'),
+        (Entry { release: 1, ..good }, 'terms'), (Entry { phase: CLOSING, ..good }, 'phase'),
+        (Entry { phase: ENDED, ..good }, 'phase'), (Entry { phase: 4, ..good }, 'entry'),
+        (Entry { round: 1, ..empty(0, 0, 1) }, 'vacant'),
         (Entry { seeder: 2, ..empty(0, 0, 1) }, 'vacant'),
         (Entry { fee: 800, ..empty(0, 0, 1) }, 'vacant'),
         (Entry { duration: 125, ..empty(0, 0, 1) }, 'vacant'),
@@ -218,8 +216,8 @@ fn a_round_runs_through_its_phases() {
         (Entry { round: 6, ..open }, 'terms'), (Entry { owner: 3, ..open }, 'terms'),
         (Entry { seeder: 1, ..open }, 'terms'),
         (Entry { fee: 801, duration: duration(801), ..open }, 'terms'),
-        (Entry { payback: 2001, ..open }, 'terms'),
-        (Entry { phase: ENDED, ..open }, 'phase'), (empty(0, 5, 1), 'phase'),
+        (Entry { payback: 2001, ..open }, 'terms'), (Entry { phase: ENDED, ..open }, 'phase'),
+        (empty(0, 5, 1), 'phase'),
     ];
     while let Some((entry, reason)) = cases.pop_front() {
         t.refused(was, try_publish(t, 3, array![entry]), reason);

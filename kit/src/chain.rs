@@ -7,9 +7,9 @@ use starknet_rust::accounts::{
 };
 use starknet_rust::core::types::contract::{CompiledClass, SierraClass};
 use starknet_rust::core::types::{
-    AddressFilter, BlockId, BlockTag, Call, ContractClass, EventFilter, ExecuteInvocation,
-    ExecutionResult, Felt, FunctionCall, InvokeTransaction, MaybePreConfirmedBlockWithTxHashes,
-    ReceiptBlock, StarknetError, Transaction, TransactionReceipt, TransactionTrace,
+    AddressFilter, BlockId, BlockTag, Call, ContractClass, EventFilter, ExecutionResult, Felt,
+    FunctionCall, InvokeTransaction, MaybePreConfirmedBlockWithTxHashes, ReceiptBlock,
+    StarknetError, Transaction, TransactionReceipt,
 };
 use starknet_rust::core::utils::{get_contract_address, get_selector_from_name};
 use starknet_rust::macros::felt;
@@ -32,7 +32,7 @@ use vault_model::leaving::Public;
 use crate::felts::{fr, Args, Reader};
 use crate::protocol::{Custody, Event, Profile, Status};
 
-/// Limits a transaction to a tenth more than its simulation used.
+/// Limits a transaction to a tenth more than its estimate.
 macro_rules! bounded {
     ($transaction:expr, $fee:expr) => {{
         let (fee, more) = ($fee, |n: u64| n + n / 10);
@@ -47,8 +47,6 @@ macro_rules! bounded {
     }};
 }
 
-/// The most L2 gas the network allows in one transaction.
-const MOST_GAS: u64 = 1_110_000_000;
 /// The network charges older account classes more, and a full close would then
 /// not fit in a transaction.
 const OLDEST_CLASS: (u64, u64) = (1, 7);
@@ -391,7 +389,8 @@ impl Chain {
         Ok(())
     }
 
-    /// Simulates and sends. `before` receives the nonce and the hash before
+    /// Asks for an estimate, which fails with the reason if the calls would, and
+    /// sends. `before` receives the nonce and the hash before
     /// anything leaves this computer, so a caller can look for the transaction
     /// after a restart. If it is lost, sending again with the same nonce cannot
     /// make it happen twice.
@@ -404,15 +403,8 @@ impl Chain {
     ) -> Result<Receipt> {
         self.check_class(who)?;
         let account = self.account(who);
-        let widest = account.execute_v3(calls.clone()).l2_gas(MOST_GAS);
-        let seen = self.wait(widest.simulate(false, true));
-        let seen = seen.map_err(readable)?;
-        if let TransactionTrace::Invoke(trace) = &seen.transaction_trace {
-            if let ExecuteInvocation::Reverted(why) = &trace.execute_invocation {
-                return Err(Refused(reason(&why.revert_reason)).into());
-            }
-        }
-        let fee = seen.fee_estimation;
+        let fee = self.wait(account.execute_v3(calls.clone()).estimate_fee());
+        let fee = fee.map_err(readable)?;
         let nonce = nonce.map_or_else(|| self.wait(account.get_nonce()), Ok)?;
         let prepared = bounded!(account.execute_v3(calls).nonce(nonce), fee)
             .prepared()
@@ -484,9 +476,8 @@ impl Chain {
         let account = self.account(who);
         let (class, compiled) = (Arc::new(class.flatten()?), casm.class_hash()?);
         let declaration = || account.declare_v3(class.clone(), compiled);
-        let widest = declaration().l2_gas(MOST_GAS);
-        let seen = self.wait(widest.simulate(false, true)).map_err(readable)?;
-        let declaration = bounded!(declaration(), seen.fee_estimation);
+        let fee = self.wait(declaration().estimate_fee());
+        let declaration = bounded!(declaration(), fee.map_err(readable)?);
         let sent = self.wait(declaration.send()).map_err(readable)?;
         self.settled(sent.transaction_hash)?;
         Ok(hash)

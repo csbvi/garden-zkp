@@ -24,8 +24,7 @@ pub const SEEDS: [(felt252, u32, u256); 19] = [
 ];
 /// Roots of empty trees, by depth.
 pub const EMPTY: [u256; 33] = [
-    0x0,
-    0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864,
+    0x0, 0x2098f5fb9e239eab3ceac3f27b81e481dc3124d55ffed523a839ee8446b64864,
     0x1069673dcdb12263df301a6ff584a7ec261a44cb9dc68df067a4774460b1f1e1,
     0x18f43331537ee2af2e3d758d50f72106467c6eea50371dd528d57eb2b856d238,
     0x7f9d837cb17b0d36320ffe93ba52345f1b728571a568265caac97559dbc952a,

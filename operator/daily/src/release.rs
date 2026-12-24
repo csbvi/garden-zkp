@@ -7,7 +7,7 @@ use starknet_rust::core::types::Felt;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use vault_kit::chain::{address, class_hash, Chain, Key};
+use vault_kit::chain::{address, class_hash, Key};
 use vault_kit::felts::Args;
 use vault_kit::files;
 use vault_kit::member::Place;

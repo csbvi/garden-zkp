@@ -22,7 +22,7 @@ cargo build --release --locked --manifest-path kit/Cargo.toml
 With a [local network and the daily program](../operator/daily/README.md) in `RUN`:
 
 ```sh
-kit new RUN/place.json ACCOUNT --backup me.json   # then type the account's key
+kit new RUN/deployment.json ACCOUNT --backup me.json   # then type the account's key
 kit enrol --backup me.json --circuits BUILT --intake RUN/intake
 kit deposit 5000000 --backup me.json --archive RUN/replica-0 --intake RUN/intake
 kit show --backup me.json --archive RUN/replica-0
