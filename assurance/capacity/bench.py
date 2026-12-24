@@ -49,15 +49,12 @@ def main_template(point):
         **point, code=code, lanes=lanes, own=SHAPES[point["shape"]])
 
 
-def run(work, *argv, stdin=None, output=None, reject=False):
+def run(work, *argv, output=None, reject=False):
     """Run one child. Returns (seconds, peak MiB, CPU seconds, text)."""
     start = monotonic()
     with open(output or work / "log", "wb") as log:
-        child = subprocess.Popen(list(map(str, argv)), cwd=work, stdin=subprocess.PIPE,
+        child = subprocess.Popen(list(map(str, argv)), cwd=work, stdin=subprocess.DEVNULL,
                                  stdout=log, stderr=subprocess.STDOUT if output is None else None)
-        if stdin:
-            child.stdin.write(stdin)
-        child.stdin.close()
         _, status, usage = os.wait4(child.pid, 0)
         child.returncode = os.waitstatus_to_exitcode(status)
     text = "" if output else (work / "log").read_text(errors="replace")
