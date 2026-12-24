@@ -87,12 +87,7 @@ jobs:
           python-version: '3.13'
       - run: bash scripts/ci-tools.sh cairo
       - run: python -m pip install 'garaga==2.0.0'
-      - id: compile
-        run: python3 -Bu circuits/prove.py compile ${{ matrix.circuit }} "$RUNNER_TEMP/work"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ runner.temp }}/work/keys
-          key: circuit-keys-${{ steps.compile.outputs.fingerprint }}
+      - run: python3 -Bu circuits/prove.py compile ${{ matrix.circuit }} "$RUNNER_TEMP/work"
       - run: python3 -Bu circuits/prove.py prove ${{ matrix.circuit }} "$RUNNER_TEMP/work" --cairo
 
   full:
@@ -120,27 +115,14 @@ jobs:
           python-version: '3.13'
       - run: bash scripts/ci-tools.sh cairo
       - run: python -m pip install 'garaga==2.0.0'
-      - name: Make room for the setup
+      - name: Make room for the compiler
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           sudo fallocate -l 32G /circuits.swap
           sudo chmod 600 /circuits.swap
           sudo mkswap /circuits.swap
           sudo swapon /circuits.swap
-      - id: compile
-        run: python3 -Bu circuits/prove.py compile ${{ matrix.circuit }} "$RUNNER_TEMP/work"
-      # The setup takes hours, so its keys are saved before anything can fail.
-      - id: keys
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ runner.temp }}/work/keys
-          key: circuit-keys-${{ steps.compile.outputs.fingerprint }}
-      - run: python3 -Bu circuits/prove.py setup ${{ matrix.circuit }} "$RUNNER_TEMP/work"
-      - if: steps.keys.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ runner.temp }}/work/keys
-          key: circuit-keys-${{ steps.compile.outputs.fingerprint }}
+      - run: python3 -Bu circuits/prove.py compile ${{ matrix.circuit }} "$RUNNER_TEMP/work"
       - name: Every close of the model at the full size
         if: matrix.circuit == 'close_full'
         run: |

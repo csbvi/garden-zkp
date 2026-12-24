@@ -442,20 +442,12 @@ def prove_apart(work):
 
 
 def setup(work, constraints, public):
-    power = (constraints + public).bit_length()
-    node = shutil.which("node")
-    options = [node, "--max-old-space-size=32000"]
-    cli = modules() / "snarkjs/build/cli.cjs"
-    start = monotonic()
-    run(work, *options, HERE.parents[1] / "circuits/setup.cjs", modules(), power, cpus(), "phase1.ptau")
-    phase1 = round(monotonic() - start, 1)
-    _, rss, _, _ = run(work, *options, cli, "groth16", "setup", "main.r1cs", "phase1.ptau", "pre.zkey")
-    (work / "phase1.ptau").unlink()
-    run(work, *options, cli, "zkey", "contribute", "pre.zkey", "day.zkey", stdin=os.urandom(32).hex().encode() + b"\n")
-    (work / "pre.zkey").unlink()
-    run(work, *options, cli, "zkey", "export", "verificationkey", "day.zkey", "vk.json")
-    return dict(domain_power=power, phase1_seconds=phase1, setup_seconds=round(monotonic() - start, 1),
-                setup_rss_mib=rss, zkey_bytes=(work / "day.zkey").stat().st_size)
+    options = [shutil.which("node"), "--max-old-space-size=32000"]
+    seconds, rss, _, _ = run(work, *options, HERE.parents[1] / "circuits/setup.cjs", modules(), "main.r1cs", cpus(),
+                             "day.zkey")
+    run(work, *options, modules() / "snarkjs/build/cli.cjs", "zkey", "export", "verificationkey", "day.zkey", "vk.json")
+    return dict(domain_power=(constraints + public).bit_length(), setup_seconds=seconds, setup_rss_mib=rss,
+                zkey_bytes=(work / "day.zkey").stat().st_size)
 
 
 def verify(work, expected):
