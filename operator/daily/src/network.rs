@@ -24,6 +24,9 @@ use vault_model::vault::Draw;
 /// A public server of Starknet Sepolia. Most others refuse a request as large as
 /// the declaration of a verifier.
 const SEPOLIA: &str = "https://starknet-sepolia.drpc.org";
+/// The server from which a copy reads the state of Sepolia, piece by piece. It
+/// allows more requests, but no large ones.
+const ORIGIN: &str = "https://starknet-sepolia-rpc.publicnode.com";
 /// Ten minutes into the first day of the local network.
 const START: u64 = 20_833 * 86_400 + 600;
 /// The STRK that each new account gets for its transactions: funder, issuer,
@@ -120,7 +123,7 @@ impl Network {
             .arg(account);
         match copy {
             true => {
-                let prices = Chain::new(SEPOLIA, Felt::ZERO, 0)?.prices()?;
+                let prices = Chain::new(ORIGIN, Felt::ZERO, 0)?.prices()?;
                 let names = [
                     "--gas-price-fri",
                     "--data-gas-price-fri",
@@ -129,7 +132,7 @@ impl Network {
                 for (name, price) in names.iter().zip(prices) {
                     command.args([name, &price.to_string().as_str()]);
                 }
-                command.args(["--fork-network", SEPOLIA]);
+                command.args(["--fork-network", ORIGIN]);
             }
             false => {
                 command.args(["--chain-id", "TESTNET", "--start-time", &START.to_string()]);
