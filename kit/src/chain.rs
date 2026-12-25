@@ -70,12 +70,25 @@ pub const STRK: Felt = felt!("0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07
 const SALT: Felt = Felt::ONE;
 const LATEST: BlockId = BlockId::Tag(BlockTag::Latest);
 
-/// Asks again when a server does not answer properly. A transaction that
-/// arrives twice still happens once, because both have the same nonce.
+/// Asks again when a server does not answer properly or has had too many
+/// requests. A transaction that arrives twice still happens once, because both
+/// have the same nonce.
 struct Patient(HttpTransport);
 
 /// Pauses in seconds before asking again.
-const PAUSES: [u64; 6] = [1, 2, 4, 8, 16, 32];
+const PAUSES: [u64; 7] = [1, 2, 4, 8, 16, 32, 60];
+
+/// Servers have different codes for this. A copy of a network passes on what the
+/// server of the original said, as part of an error of its own.
+fn busy<R>(answer: &JsonRpcResponse<R>) -> bool {
+    match answer {
+        JsonRpcResponse::Success { .. } => false,
+        JsonRpcResponse::Error { error, .. } => {
+            let all = format!("{error:?}").to_lowercase();
+            all.contains("rate limit") || all.contains("too many requests")
+        }
+    }
+}
 
 #[async_trait::async_trait]
 impl JsonRpcTransport for Patient {
@@ -92,8 +105,8 @@ impl JsonRpcTransport for Patient {
     {
         for pause in PAUSES {
             match self.0.send_request(method, &params).await {
-                Err(_) => tokio::time::sleep(Duration::from_secs(pause)).await,
-                answer => return answer,
+                Ok(answer) if !busy(&answer) => return Ok(answer),
+                _ => tokio::time::sleep(Duration::from_secs(pause)).await,
             }
         }
         self.0.send_request(method, &params).await

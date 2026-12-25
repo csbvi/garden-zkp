@@ -1,7 +1,10 @@
+use starknet_rust::core::types::Felt;
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::PathBuf;
 use vault_kit::archive::{keep, Archive};
-use vault_kit::chain::Key;
+use vault_kit::chain::{Chain, Key};
 use vault_kit::intake::{Desk, Promised, Reply, Request};
 use vault_kit::member::{Backup, Place};
 use vault_model::encoding::{promise, Settings};
@@ -150,4 +153,33 @@ fn every_epoch_follows_from_the_seed() {
     assert_ne!(first.spend, second.spend);
     assert_ne!(first.recovery, second.recovery);
     assert_eq!(backup.member(3, 2).leaf(), second);
+}
+
+/// A server that has had too many requests says so once, and then answers.
+#[test]
+fn a_busy_server_is_asked_again() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let refused = r#""error":{"code":15,"message":"You reached the endpoint rate limit"}"#;
+        for answer in [refused, r#""result":"0x1""#] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = vec![];
+            while request.last() != Some(&b'}') {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            let body = format!(r#"{{"jsonrpc":"2.0","id":1,{answer}}}"#);
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                 Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    Chain::new(&url, Felt::ZERO, 0).unwrap();
+    server.join().unwrap();
 }
