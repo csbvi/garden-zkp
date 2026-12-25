@@ -189,7 +189,8 @@ impl Network {
             chain
                 .declare(&payer, &class.sierra, &class.casm)
                 .with_context(|| class.name)?;
-            println!("declared {:<14}{:>14}", class.name, strk(before - left()?));
+            let paid = before.saturating_sub(left()?);
+            println!("declared {:<14}{:>14}", class.name, strk(paid));
         }
 
         let class = release.class("Account")?;
@@ -245,7 +246,7 @@ impl Network {
         let given: u64 = budget.iter().sum::<u64>() * 1000;
         println!(
             "the deployment took {} from {:#x}, with {} for the {} accounts",
-            strk(start - left()?),
+            strk(start.saturating_sub(left()?)),
             payer.address,
             strk(given),
             keys.len()

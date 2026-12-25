@@ -434,7 +434,8 @@ impl Story {
         let accounts = roles.iter().chain(others.into_iter().flatten());
         for (account, given) in accounts.zip(&network.budget) {
             let left = self.program.chain.strk(account.address)?;
-            println!("{:#x} spent {}", account.address, strk(given * 1000 - left));
+            let spent = (given * 1000).saturating_sub(left);
+            println!("{:#x} spent {}", account.address, strk(spent));
         }
         let (first, now) = (network.deployment.place.first, self.program.chain.now()?);
         let began = self.program.chain.time_of(first)?;
