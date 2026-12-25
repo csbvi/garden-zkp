@@ -27,8 +27,10 @@ const SEPOLIA: &str = "https://starknet-sepolia.drpc.org";
 /// Ten minutes into the first day of the local network.
 const START: u64 = 20_833 * 86_400 + 600;
 /// The STRK that each new account gets for its transactions: funder, issuer,
-/// catalog, guardian, three operators, three replicas and four members.
-pub const STRK_EACH: [u64; 14] = [50; 14];
+/// catalog, guardian, three operators, three replicas and four members. The
+/// first operator submits every close. It is enough for the whole story when gas
+/// costs 25 gFri.
+const BUDGET: [u64; 14] = [2, 2, 15, 2, 60, 2, 2, 2, 2, 2, 20, 20, 20, 20];
 
 /// The accounts of the roles, and where everything is. It holds every key.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -46,6 +48,8 @@ pub struct Network {
     pub replicas: Vec<Key>,
     /// Accounts without a role.
     pub members: Vec<Key>,
+    /// The STRK that each account got, in this order.
+    pub budget: Vec<u64>,
     /// Sepolia or its copy. What was done there cannot be undone.
     pub public: bool,
     /// The local network, when there is one.
@@ -191,7 +195,15 @@ impl Network {
         let class = release.class("Account")?;
         let keys = accounts(folder, class)?;
         let mut calls = vec![];
-        for (key, whole) in keys.iter().zip(STRK_EACH) {
+        // A copy counts too much gas for the library that Sepolia already has.
+        let budget = BUDGET.map(|n| {
+            if public && process.is_some() {
+                4 * n
+            } else {
+                n
+            }
+        });
+        for (key, whole) in keys.iter().zip(budget) {
             if chain.class_at(key.address)?.is_none() {
                 calls.push(deployment(class, &owner_of(key)));
                 let amount = u128::from(whole) * 10u128.pow(18);
@@ -230,7 +242,7 @@ impl Network {
         deployment.place.vault = deploy("GardenVault", &deployment.vault_args()?, &release)?;
         deployment.place.first = chain.born(deployment.place.vault)?;
 
-        let given: u64 = STRK_EACH.iter().sum::<u64>() * 1000;
+        let given: u64 = budget.iter().sum::<u64>() * 1000;
         println!(
             "the deployment took {} from {:#x}, with {} for the {} accounts",
             strk(start - left()?),
@@ -248,6 +260,7 @@ impl Network {
             operators: keys[4..7].to_vec(),
             replicas: keys[7..10].to_vec(),
             members: keys[10..].to_vec(),
+            budget: budget.to_vec(),
             public,
             process,
             deployment,
@@ -335,7 +348,7 @@ fn accounts(folder: &Path, class: Felt) -> Result<Vec<Key>> {
         key.address = address(class, &owner_of(&key));
         Ok(key)
     };
-    let keys: Vec<Key> = STRK_EACH.iter().map(new).collect::<Result<_>>()?;
+    let keys: Vec<Key> = BUDGET.iter().map(new).collect::<Result<_>>()?;
     fs::create_dir_all(folder)?;
     fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
     files::write(&file, &keys)?;

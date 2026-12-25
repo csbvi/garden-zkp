@@ -7,7 +7,7 @@
 //! free.
 use anyhow::{bail, ensure, Context, Result};
 use daily::journal::Stopped;
-use daily::network::{strk, Network, STRK_EACH};
+use daily::network::{strk, Network};
 use daily::office::{Scores, Terms};
 use daily::program::{Did, Next, Program};
 use serde_json::Value;
@@ -432,7 +432,7 @@ impl Story {
         ];
         let others = [&network.operators, &network.replicas, &network.members];
         let accounts = roles.iter().chain(others.into_iter().flatten());
-        for (account, given) in accounts.zip(STRK_EACH) {
+        for (account, given) in accounts.zip(&network.budget) {
             let left = self.program.chain.strk(account.address)?;
             println!("{:#x} spent {}", account.address, strk(given * 1000 - left));
         }
