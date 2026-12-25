@@ -79,6 +79,8 @@ cargo run --bin story -- RUN
 
 `payer.json` is `{"address": "0x…", "key": "0x…"}` for an account with STRK, whose class is Sierra 1.7.0 or newer. Keep it and `RUN` outside the repository, because `RUN` holds the keys of all other accounts. `deploy` makes those accounts, gives each some STRK, and refuses a build that differs from `release.json`. Run it again if it stops halfway. It keeps what is there already.
 
+A Mac with Apple silicon can use the `daily` and `story` programs that the [workflow](../../.github/workflows/program.yml) keeps as `programs-mac`, instead of building them. It also needs Node 22, `garaga==2.0.0` and `rapidsnark`, which `RUNNER_TEMP=FOLDER bash circuits/tools.sh` puts into `FOLDER/bin`.
+
 `check` needs no keys. The address of a contract commits to its class and to all its constructor arguments, so each address in the file must follow from the classes, settings and roles beside it. The network must have those classes at those addresses.
 
 ## How it works
