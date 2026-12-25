@@ -42,3 +42,10 @@ Run `python3 -B scripts/verify_sepolia.py --require-asset` to check the live dep
 2. On Sepolia, check the successful declaration and deployment receipts. Verify the class at the deployment address, the constructor argument and the single allocation event at the deployment block.
 3. Submit the public evidence in `deployments/sepolia.json`. Each entry requires `name`, `version`, `address`, `class_hash`, `recipient`, `declaration_transaction_hash`, `transaction_hash` (the deployment), `deployment_block` and `deployment_block_hash`. Use hexadecimal strings for addresses and hashes and an integer for the block number. This version supports one active deployment.
 4. Run `python3 -B scripts/verify_sepolia.py --require-asset`. Keep the registry empty until verification is complete. Never substitute a test fixture address for a deployment.
+
+## Deploying a vault
+
+1. Take the build of a green [workflow](../.github/workflows/program.yml) run on the revision to deploy. Its story on the copy of Sepolia shows the cost, and its `release.json` lists every class hash and setting. GitHub keeps both for 30 days.
+2. Get approval for that revision and that `release.json`.
+3. Deploy and check it as [the daily program](../operator/daily/README.md#deploy-to-sepolia) says. Each deployment has a token of its own, of the published `TestAsset` class.
+4. Record the revision and `deployment.json`, which has no secrets. The other files of the folder hold keys.

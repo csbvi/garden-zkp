@@ -109,7 +109,8 @@ fn sizes_outside_the_statement_layout_are_refused() {
         (Settings { exit_notes: 0, ..good }, 'exit notes'),
         (Settings { note_depth: 33, ..good }, 'note depth'),
         (Settings { fee_min_bps: 799, ..good }, 'fees'),
-        (Settings { payback_bps: 10001, ..good }, 'policy'),
+        (Settings { payback_max_bps: 10001, ..good }, 'payback'),
+        (Settings { payback_min_bps: 5001, ..good }, 'payback'),
         (Settings { required: 1, ..good }, 'quorum'),
     ];
     while let Some((settings, reason)) = cases.pop_front() {

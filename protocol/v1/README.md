@@ -123,9 +123,10 @@ The proof checks which form each marker has. The vault stores every marker it ha
 - terms never change while a round is in phases 1 to 3, and each new round of a node has a higher number than its last
 - `phase` moves only forward: 0 none, 1 open, 2 closing, 3 ended. A round stays in phase 2 for at least `closing_days`, counted in catalog days, and in phase 3 for exactly one catalog day. The next day's entry is a new round if one is published, and phase 0 otherwise. This does not depend on when the close of the phase 3 day arrives, because closes run in order.
 - `duration = 125 + floor(((2000 − fee) × 675 + 600) / 1200)` for a fee from 800 to 2,000, or 800 without a round
-- `payback = 2000` and `release = 0` in this profile
+- `payback` from `payback_min_bps` to `payback_max_bps`, 1,000 to 5,000 in this profile. It is the backers' part of what the owner earns. Like the fee, it is chosen for each round and fixed while the round runs.
+- `release = 0` in this profile
 
-Duration, payback and release are stored on the entry. A later profile can derive them differently without changing any record. If nothing is published, the previous entries carry over, except that a phase 3 entry is followed by phase 0. Before its first entry, a node has round 0. A phase 0 entry has no seeder, fee and release 0, payback 2,000 and duration 800, and keeps the last round number. A node that enters phase 0 has no owner. An owner named in phase 0 carries over until changed. The one-node rule covers the whole day's catalog, including entries carried over.
+Duration and release are stored on the entry. A later profile can derive them differently without changing any record. If nothing is published, the previous entries carry over, except that a phase 3 entry is followed by phase 0. Before its first entry, a node has round 0. A phase 0 entry has no seeder, fee, payback and release 0 and duration 800, and keeps the last round number. A node that enters phase 0 has no owner. An owner named in phase 0 carries over until changed. The one-node rule covers the whole day's catalog, including entries carried over.
 
 **Funding.** Only the funder role adds money to a day's pot. Money for a day can be added in several payments.
 

@@ -1,19 +1,24 @@
 //! The vault on Starknet: views, history and transactions.
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use serde::{Deserialize, Serialize};
+use num_bigint::BigUint;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use starknet_rust::accounts::{
     Account, AccountError, ConnectedAccount, ExecutionEncoding, SingleOwnerAccount,
 };
 use starknet_rust::core::types::contract::{CompiledClass, SierraClass};
 use starknet_rust::core::types::{
-    AddressFilter, BlockId, BlockTag, Call, ContractClass, EventFilter, ExecuteInvocation,
-    ExecutionResult, Felt, FunctionCall, InvokeTransaction, MaybePreConfirmedBlockWithTxHashes,
-    StarknetError, Transaction, TransactionReceipt, TransactionTrace,
+    AddressFilter, BlockId, BlockTag, BroadcastedTransaction, Call, ContractClass, EventFilter,
+    ExecutionResult, FeeEstimate, Felt, FunctionCall, InvokeTransaction,
+    MaybePreConfirmedBlockWithTxHashes, ReceiptBlock, StarknetError, Transaction,
+    TransactionReceipt,
 };
 use starknet_rust::core::utils::{get_contract_address, get_selector_from_name};
 use starknet_rust::macros::felt;
-use starknet_rust::providers::jsonrpc::{HttpTransport, JsonRpcClient};
-use starknet_rust::providers::{Provider, ProviderError, Url};
+use starknet_rust::providers::jsonrpc::{
+    HttpTransport, HttpTransportError, JsonRpcClient, JsonRpcMethod, JsonRpcResponse,
+    JsonRpcTransport,
+};
+use starknet_rust::providers::{Provider, ProviderError, ProviderRequestData, Url};
 use starknet_rust::signers::{LocalWallet, Signer, SigningKey};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -21,14 +26,14 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::runtime::{Builder, Runtime};
-use vault_model::field::Fr;
+use vault_model::field::{big, Fr};
 use vault_model::jubjub::Point;
 use vault_model::leaving::Public;
 
 use crate::felts::{fr, Args, Reader};
 use crate::protocol::{Custody, Event, Profile, Status};
 
-/// Limits a transaction to a tenth more than its simulation used.
+/// Limits a transaction to a tenth more than its estimate.
 macro_rules! bounded {
     ($transaction:expr, $fee:expr) => {{
         let (fee, more) = ($fee, |n: u64| n + n / 10);
@@ -43,20 +48,92 @@ macro_rules! bounded {
     }};
 }
 
-/// The most L2 gas the network allows in one transaction.
-const MOST_GAS: u64 = 1_110_000_000;
+/// What an estimate may use. Networks allow a transaction less, and a
+/// declaration more than other transactions.
+const WIDEST: FeeEstimate = FeeEstimate {
+    l1_gas_consumed: 0,
+    l1_gas_price: 0,
+    l2_gas_consumed: 20_000_000_000,
+    l2_gas_price: 0,
+    l1_data_gas_consumed: 0,
+    l1_data_gas_price: 0,
+    overall_fee: 0,
+};
 /// The network charges older account classes more, and a full close would then
 /// not fit in a transaction.
 const OLDEST_CLASS: (u64, u64) = (1, 7);
 /// The network's public contract for deployments.
 const DEPLOYER: Felt = felt!("0x02ceed65a4bd731034c01113685c831b01c15d7d432f71afb1cf1634b53a2125");
+/// The token that pays for transactions.
+pub const STRK: Felt = felt!("0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d");
+/// Every deployment has the same salt, so its address follows from its contents.
+const SALT: Felt = Felt::ONE;
 const LATEST: BlockId = BlockId::Tag(BlockTag::Latest);
+
+/// Asks again when a server does not answer properly or has had too many
+/// requests. A transaction that arrives twice still happens once, because both
+/// have the same nonce.
+struct Patient(HttpTransport);
+
+/// Pauses in seconds before asking again.
+const PAUSES: [u64; 7] = [1, 2, 4, 8, 16, 32, 60];
+
+/// Servers have different codes for this. A copy of a network passes on what the
+/// server of the original said, as part of an error of its own.
+fn busy<R>(answer: &JsonRpcResponse<R>) -> bool {
+    match answer {
+        JsonRpcResponse::Success { .. } => false,
+        JsonRpcResponse::Error { error, .. } => {
+            let all = format!("{error:?}").to_lowercase();
+            all.contains("rate limit") || all.contains("too many requests")
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl JsonRpcTransport for Patient {
+    type Error = HttpTransportError;
+
+    async fn send_request<P, R>(
+        &self,
+        method: JsonRpcMethod,
+        params: P,
+    ) -> Result<JsonRpcResponse<R>, Self::Error>
+    where
+        P: Serialize + Send + Sync,
+        R: DeserializeOwned + Send,
+    {
+        for pause in PAUSES {
+            match self.0.send_request(method, &params).await {
+                Ok(answer) if !busy(&answer) => return Ok(answer),
+                _ => tokio::time::sleep(Duration::from_secs(pause)).await,
+            }
+        }
+        self.0.send_request(method, &params).await
+    }
+    async fn send_requests<R>(
+        &self,
+        requests: R,
+    ) -> Result<Vec<JsonRpcResponse<serde_json::Value>>, Self::Error>
+    where
+        R: AsRef<[ProviderRequestData]> + Send + Sync,
+    {
+        self.0.send_requests(requests).await
+    }
+}
 
 /// An account and the key that signs for it.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Key {
     pub address: Felt,
     pub key: Felt,
+}
+
+impl Key {
+    pub fn public(&self) -> Felt {
+        let key = SigningKey::from_secret_scalar(self.key);
+        key.verifying_key().scalar()
+    }
 }
 
 /// One event of the vault, in the order of the chain.
@@ -92,7 +169,7 @@ impl std::fmt::Display for Refused {
 impl std::error::Error for Refused {}
 
 pub struct Chain {
-    rpc: JsonRpcClient<HttpTransport>,
+    rpc: JsonRpcClient<Patient>,
     runtime: Runtime,
     id: Felt,
     pub vault: Felt,
@@ -109,13 +186,30 @@ pub fn call(to: Felt, name: &str, args: Args) -> Call {
     }
 }
 
+/// The hash of a built class.
+pub fn class_hash(sierra: &[u8]) -> Result<Felt> {
+    let class: SierraClass = serde_json::from_slice(sierra)?;
+    Ok(class.class_hash()?)
+}
+
+/// Where `Chain::deploy` puts a class with these arguments.
+pub fn address(class: Felt, args: &Args) -> Felt {
+    get_contract_address(SALT, class, &args.0, Felt::ZERO)
+}
+
+/// The call that deploys a declared class at its `address`.
+pub fn deployment(class: Felt, args: &Args) -> Call {
+    let request = Args::new().felt(class).felt(SALT).felt(false);
+    call(DEPLOYER, "deploy_contract", request.felts(&args.0))
+}
+
 pub fn selector(name: &str) -> Felt {
     get_selector_from_name(name).expect("ASCII name")
 }
 
 impl Chain {
     pub fn new(url: &str, vault: Felt, first: u64) -> Result<Self> {
-        let rpc = JsonRpcClient::new(HttpTransport::new(Url::parse(url)?));
+        let rpc = JsonRpcClient::new(Patient(HttpTransport::new(Url::parse(url)?)));
         let runtime = Builder::new_current_thread().enable_all().build()?;
         let id = runtime.block_on(rpc.chain_id()).context("no network")?;
         Ok(Self {
@@ -136,9 +230,12 @@ impl Chain {
 
     /// The day on which the vault was deployed.
     pub fn first_day(&self, length: u64) -> Result<u64> {
-        Ok(self.time(BlockId::Number(self.first))? / length)
+        Ok(self.time_of(self.first)? / length)
     }
 
+    pub fn time_of(&self, block: u64) -> Result<u64> {
+        self.time(BlockId::Number(block))
+    }
     /// The time of the latest block.
     pub fn now(&self) -> Result<u64> {
         self.time(LATEST)
@@ -151,6 +248,41 @@ impl Chain {
             MaybePreConfirmedBlockWithTxHashes::Block(b) => b.timestamp,
             MaybePreConfirmedBlockWithTxHashes::PreConfirmedBlock(b) => b.timestamp,
         })
+    }
+
+    /// What one unit of L1, L1 data and L2 gas costs, in the smallest unit of STRK.
+    pub fn prices(&self) -> Result<[Felt; 3]> {
+        let block = self.wait(self.rpc.get_block_with_tx_hashes(LATEST))?;
+        let MaybePreConfirmedBlockWithTxHashes::Block(b) = block else {
+            bail!("the latest block is not confirmed");
+        };
+        Ok([b.l1_gas_price, b.l1_data_gas_price, b.l2_gas_price].map(|p| p.price_in_fri))
+    }
+
+    /// The class at an address in a block, if there is one.
+    fn class_in(&self, block: BlockId, contract: Felt) -> Result<Option<Felt>> {
+        let found = self
+            .runtime
+            .block_on(self.rpc.get_class_hash_at(block, contract));
+        match found {
+            Err(ProviderError::StarknetError(StarknetError::ContractNotFound)) => Ok(None),
+            found => Ok(Some(found?)),
+        }
+    }
+    pub fn class_at(&self, contract: Felt) -> Result<Option<Felt>> {
+        self.class_in(LATEST, contract)
+    }
+    /// The first block that has the contract.
+    pub fn born(&self, contract: Felt) -> Result<u64> {
+        let (mut without, mut with) = (0, self.height()?);
+        while without + 1 < with {
+            let middle = without + (with - without) / 2;
+            match self.class_in(BlockId::Number(middle), contract)? {
+                Some(_) => with = middle,
+                None => without = middle,
+            }
+        }
+        Ok(with)
     }
 
     pub fn read(&self, contract: Felt, name: &str, args: Args) -> Result<Reader> {
@@ -207,6 +339,12 @@ impl Chain {
         let args = Args::new().felt(account);
         self.read(token, "balance_of", args)?.wide()
     }
+    /// The STRK of an account in thousandths, rounded down.
+    pub fn strk(&self, account: Felt) -> Result<u64> {
+        let args = Args::new().felt(account);
+        let units = big(self.read(STRK, "balance_of", args)?.fr()?);
+        Ok((units / BigUint::from(10u64.pow(15))).try_into()?)
+    }
 
     /// Everything that ever happened to the vault.
     pub fn history(&self) -> Result<Vec<Happened>> {
@@ -222,7 +360,7 @@ impl Chain {
             for e in page.events {
                 let block = e.block_number.context("an event without a block")?;
                 let known = self.times.borrow().get(&block).copied();
-                let time = known.map_or_else(|| self.time(BlockId::Number(block)), Ok)?;
+                let time = known.map_or_else(|| self.time_of(block), Ok)?;
                 self.times.borrow_mut().insert(block, time);
                 if let Some(event) = Event::read(e.keys, e.data)? {
                     let tx = e.transaction_hash;
@@ -254,14 +392,14 @@ impl Chain {
         Ok(out)
     }
 
-    fn account(&self, who: &Key) -> SingleOwnerAccount<&JsonRpcClient<HttpTransport>, LocalWallet> {
+    fn account(&self, who: &Key) -> SingleOwnerAccount<&JsonRpcClient<Patient>, LocalWallet> {
         let signer = LocalWallet::from(SigningKey::from_secret_scalar(who.key));
         let (rpc, id) = (&self.rpc, self.id);
         SingleOwnerAccount::new(rpc, signer, who.address, id, ExecutionEncoding::New)
     }
     fn check_class(&self, who: &Key) -> Result<()> {
-        let class = self.wait(self.rpc.get_class_at(LATEST, who.address))?;
-        let ContractClass::Sierra(class) = class else {
+        let class = self.class_at(who.address)?.context("no such account")?;
+        let ContractClass::Sierra(class) = self.wait(self.rpc.get_class(LATEST, class))? else {
             bail!("account {:#x} has a Cairo 0 class", who.address);
         };
         let mut version = Reader::new(class.sierra_program[..2].to_vec());
@@ -276,7 +414,13 @@ impl Chain {
         Ok(())
     }
 
-    /// Simulates and sends. `before` receives the nonce and the hash before
+    fn estimate(&self, query: BroadcastedTransaction) -> Result<FeeEstimate> {
+        self.wait(self.rpc.estimate_fee_single(query, [], LATEST))
+            .map_err(readable)
+    }
+
+    /// Asks for an estimate, which fails with the reason if the calls would, and
+    /// sends. `before` receives the nonce and the hash before
     /// anything leaves this computer, so a caller can look for the transaction
     /// after a restart. If it is lost, sending again with the same nonce cannot
     /// make it happen twice.
@@ -289,22 +433,17 @@ impl Chain {
     ) -> Result<Receipt> {
         self.check_class(who)?;
         let account = self.account(who);
-        let widest = account.execute_v3(calls.clone()).l2_gas(MOST_GAS);
-        let seen = self.wait(widest.simulate(false, true));
-        let seen = seen.map_err(readable)?;
-        if let TransactionTrace::Invoke(trace) = &seen.transaction_trace {
-            if let ExecuteInvocation::Reverted(why) = &trace.execute_invocation {
-                return Err(Refused(reason(&why.revert_reason)).into());
-            }
-        }
-        let fee = seen.fee_estimation;
         let nonce = nonce.map_or_else(|| self.wait(account.get_nonce()), Ok)?;
-        let prepared = bounded!(account.execute_v3(calls).nonce(nonce), fee)
-            .prepared()
-            .map_err(|_| anyhow!("incomplete transaction"))?;
-        let hash = prepared.transaction_hash(false);
+        let widest = bounded!(account.execute_v3(calls.clone()).nonce(nonce), WIDEST).prepared();
+        let query = self.wait(prepared(widest)?.get_invoke_request(true, false))?;
+        let fee = self.estimate(BroadcastedTransaction::Invoke(query))?;
+        let sent = prepared(bounded!(account.execute_v3(calls).nonce(nonce), fee).prepared())?;
+        let hash = sent.transaction_hash(false);
         before(nonce, hash)?;
-        self.wait(prepared.send()).map_err(readable)?;
+        if let Err(error) = self.wait(sent.send()) {
+            // It may have arrived although the answer did not.
+            return self.outcome(hash)?.ok_or_else(|| readable(error));
+        }
         self.settled(hash)
     }
     pub fn submit(&self, who: &Key, calls: Vec<Call>) -> Result<Receipt> {
@@ -312,12 +451,20 @@ impl Chain {
     }
 
     /// What became of a transaction, or `None` when the network has not seen it.
+    /// Waits for its block, so that every later read includes it.
     pub fn outcome(&self, tx: Felt) -> Result<Option<Receipt>> {
-        let found = self.runtime.block_on(self.rpc.get_transaction_receipt(tx));
         let missing = StarknetError::TransactionHashNotFound;
-        let found = match found {
-            Err(ProviderError::StarknetError(e)) if e == missing => return Ok(None),
-            found => found?.receipt,
+        let found = loop {
+            let found = match self.runtime.block_on(self.rpc.get_transaction_receipt(tx)) {
+                Err(ProviderError::StarknetError(e)) if e == missing => return Ok(None),
+                found => found?,
+            };
+            if let ReceiptBlock::Block { block_number, .. } = found.block {
+                if self.height()? >= block_number {
+                    break found.receipt;
+                }
+            }
+            self.pause();
         };
         if let ExecutionResult::Reverted { reason: why } = found.execution_result() {
             return Err(Refused(reason(why)).into());
@@ -333,13 +480,16 @@ impl Chain {
         };
         Ok(Some(Receipt { tx, gas }))
     }
+    fn pause(&self) {
+        let pause = async { tokio::time::sleep(Duration::from_millis(500)).await };
+        self.runtime.block_on(pause);
+    }
     fn settled(&self, tx: Felt) -> Result<Receipt> {
         for _ in 0..600 {
             if let Some(receipt) = self.outcome(tx)? {
                 return Ok(receipt);
             }
-            let pause = async { tokio::time::sleep(Duration::from_millis(500)).await };
-            self.runtime.block_on(pause);
+            self.pause();
         }
         bail!("transaction {tx:#x} is not in a block yet")
     }
@@ -354,27 +504,29 @@ impl Chain {
         }
         let account = self.account(who);
         let (class, compiled) = (Arc::new(class.flatten()?), casm.class_hash()?);
-        let declaration = || account.declare_v3(class.clone(), compiled);
-        let widest = declaration().l2_gas(MOST_GAS);
-        let seen = self.wait(widest.simulate(false, true)).map_err(readable)?;
-        let declaration = bounded!(declaration(), seen.fee_estimation);
+        let nonce = self.wait(account.get_nonce())?;
+        let declaration = || account.declare_v3(class.clone(), compiled).nonce(nonce);
+        let widest = prepared(bounded!(declaration(), WIDEST).prepared())?;
+        let query = self.wait(widest.get_declare_request(true, false))?;
+        let fee = self.estimate(BroadcastedTransaction::Declare(query))?;
+        let declaration = bounded!(declaration(), fee);
         let sent = self.wait(declaration.send()).map_err(readable)?;
         self.settled(sent.transaction_hash)?;
         Ok(hash)
     }
 
-    /// Deploys a declared class at an address that depends only on its class,
-    /// its arguments and `salt`.
-    pub fn deploy(&self, who: &Key, class: Felt, salt: u64, args: Args) -> Result<Felt> {
-        let deployed = get_contract_address(salt.into(), class, &args.0, Felt::ZERO);
-        let request = Args::new()
-            .felt(class)
-            .felt(salt)
-            .felt(false)
-            .felts(&args.0);
-        self.submit(who, vec![call(DEPLOYER, "deploy_contract", request)])?;
+    /// Deploys a declared class unless it is there already with these arguments.
+    pub fn deploy(&self, who: &Key, class: Felt, args: &Args) -> Result<Felt> {
+        let deployed = address(class, args);
+        if self.class_at(deployed)?.is_none() {
+            self.submit(who, vec![deployment(class, args)])?;
+        }
         Ok(deployed)
     }
+}
+
+fn prepared<T, E>(transaction: Result<T, E>) -> Result<T> {
+    transaction.map_err(|_| anyhow!("incomplete transaction"))
 }
 
 fn readable(error: anyhow::Error) -> anyhow::Error {

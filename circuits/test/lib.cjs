@@ -118,7 +118,7 @@ async function main() {
             points: Array.from({ length: M }, () => extreme ? (1n << 32n) - 1n : random(4n) ? random(1n << 32n) : 0n),
             active: Array.from({ length: M }, () => random(4n) ? 1n : 0n),
             owner: round % 5 ? [random(4n) + 1n, 0n] : [2n, 3n],
-            payback: [2000n, 2000n], duration: [125n + random(676n), 800n],
+            payback: [random(10001n), 10000n * random(2n)], duration: [125n + random(676n), 800n],
             elapsed: extreme ? (1n << 32n) - 1n : random(900n),
             durations: Array.from({ length: N + 1 }, () => 1n + random(800n)),
             amounts: Array.from({ length: N + 1 }, () => extreme ? U64 : random(U64)),

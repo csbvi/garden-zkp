@@ -111,7 +111,7 @@ impl Program {
     /// `folder` holds the network's description and everything the program keeps.
     pub fn open(folder: &Path) -> Result<Self> {
         let network = Network::open(folder)?;
-        let chain = network.place.chain()?;
+        let chain = network.deployment.place.chain()?;
         let replicas = (0..network.replicas.len()).map(|r| folder.join(format!("replica-{r}")));
         Ok(Self {
             state: State::new(&chain)?,
@@ -221,7 +221,7 @@ impl Program {
     fn pay(&self, name: &str, amount: u64, entry: &str, args: Args) -> Result<Option<Did>> {
         let allow = Args::new().felt(self.chain.vault).felt(amount).felt(0u64);
         let calls = vec![
-            call(self.network.token, "approve", allow),
+            call(self.network.deployment.token, "approve", allow),
             call(self.chain.vault, entry, args),
         ];
         self.send_all(name, &self.network.funder, calls)
@@ -316,7 +316,7 @@ impl Program {
         let (ctx, slot) = (s.vault.ctx, slot as u64);
         let leaf = placed.leaf(ctx, s.vault.shape.nodes);
         let message = promise(ctx, day, slot, leaf).hash();
-        let operators = 0..self.network.operators.len();
+        let operators = self.network.operators.iter();
         let promises = operators.map(|o| jubjub::sign(&promise_key(o), message));
         Ok(Reply::Slot {
             slot,

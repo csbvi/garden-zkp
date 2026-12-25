@@ -309,7 +309,7 @@ pub fn story(settings: &Settings) -> World {
     w.close("funding", today);
 
     // Day 2: the round opens. An entry on the day of the seed is refused.
-    w.publish(&[Entry::round(&shape, 0, 1, 1, 2, 1500)]);
+    w.publish(&[Entry::round(&shape, 0, 1, 1, 2, 1500, 2000)]);
     let seed = w.place(Ask {
         minimum: 300_000_000,
         ..ask(1, SEED, 300_000_000)
@@ -512,8 +512,8 @@ fn eventful(settings: &Settings) -> (World, [u64; 4]) {
     // Member 0 owns node 0, seeded by member 1. Member 2 owns node 1, not
     // seeded yet, and member 3 may seed it.
     w.publish(&[
-        Entry::round(&shape, 0, 1, 1, 2, 1500),
-        Entry::round(&shape, 1, 3, 4, 4, 800),
+        Entry::round(&shape, 0, 1, 1, 2, 1500, 2000),
+        Entry::round(&shape, 1, 3, 4, 4, 800, 3500),
     ]);
     let today = Today {
         slots: vec![w.place(ask(1, SEED, 100_000_000))],

@@ -50,6 +50,8 @@ def measure(path, limits):
         "abi": abi if isinstance(abi, str) else json.dumps(abi),
     }
     name = path.name.removesuffix(".json").removesuffix(".contract_class")
+    if name.endswith(".sierra"):  # As operator/daily/build.py names them, one folder per circuit.
+        name = f"{path.parent.name}/{name.removesuffix('.sierra')}"
     major, minor, patch = (int(word, 16) for word in program[:3])
     low, high = (tuple(map(int, bound.split("."))) for bound in limits["sierra_version"])
     # The gateway ignores the patch number at the upper bound.
@@ -60,7 +62,8 @@ def measure(path, limits):
         (name, "sierra_version", f"{major}.{minor}.{patch}", "-".join(limits["sierra_version"]),
          "n/a", "pass" if supported else "fail"),
     ]
-    compiled = path.with_name(path.name.replace(".contract_class.", ".compiled_contract_class."))
+    compiled = path.with_name(path.name.replace(".contract_class.", ".compiled_contract_class.")
+                              .replace(".sierra.", ".casm."))
     if compiled != path and compiled.is_file():
         casm = json.loads(compiled.read_bytes())
         rows.append(size(limits, name, "casm_felts", len(casm["bytecode"])))
@@ -79,7 +82,7 @@ def named(text):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("classes", nargs="*", type=Path, help="built *.contract_class.json files")
+    parser.add_argument("classes", nargs="*", type=Path, help="built *.contract_class.json or *.sierra.json files")
     parser.add_argument("--limits", type=Path, help="JSON object overriding the built-in limits")
     parser.add_argument("--calldata", action="append", default=[], type=named, metavar="NAME=FELTS")
     parser.add_argument("--l2-gas", action="append", default=[], type=named, metavar="NAME=GAS")

@@ -39,7 +39,7 @@ function* story(z, seed, days, cases = new Map()) {
             ({ active: false, B: 0n, key: 0n, cash: 0n, lp: zeros(N), salt: 0n })) } };
     vault.ctx = H("CTX", 1n, vault.chain, vault.vault, vault.asset, vault.rules);
     const grants = [], history = [], queue = [], delayed = [], requests = [];
-    let catalog = list(N, () => ({ owner: 0, round: 0, seeder: 0, fee: 0, payback: 2000, duration: 800, release: 0,
+    let catalog = list(N, () => ({ owner: 0, round: 0, seeder: 0, fee: 0, payback: 0, duration: 800, release: 0,
         phase: 0 }));
     let today = 1, paidOut = 0n, decisions = 0n;
 
@@ -55,7 +55,8 @@ function* story(z, seed, days, cases = new Map()) {
         const taken = new Set();
         catalog = catalog.map(old => {
             const entry = { ...old };
-            if (old.phase === 3) Object.assign(entry, { owner: 0, seeder: 0, fee: 0, duration: 800, phase: 0 });
+            if (old.phase === 3) Object.assign(entry, { owner: 0, seeder: 0, fee: 0, payback: 0, duration: 800,
+                phase: 0 });
             else if (old.phase && chance(8)) entry.phase++;
             return entry;
         });
@@ -69,6 +70,7 @@ function* story(z, seed, days, cases = new Map()) {
             entry.seeder = chance(50) ? entry.owner : pick(vault.ledger.accounts.flatMap((a, i) => a.active ? [i+1] : []));
             entry.fee = chance(12) ? 10000 : 800 + below(1201);
             entry.duration = entry.fee > 2000 ? 125 : 125 + Math.floor(((2000 - entry.fee) * 675 + 600) / 1200);
+            entry.payback = below(10001);
             entry.round++;
             entry.phase = 1;
         }

@@ -1,8 +1,13 @@
-//! The whole life of a vault with real proofs, on a local network:
-//! `story FOLDER BUILT`. It prints one line for each step.
+//! The whole life of a new vault with real proofs: `story FOLDER`, after the
+//! vault was deployed from there. It prints one line for each step.
+//!
+//! On a local network it goes back in time to do the important days twice, and
+//! ends after all rewards have vested. Sepolia and its copy allow neither, so
+//! there it does every day once and ends when the members have left with what is
+//! free.
 use anyhow::{bail, ensure, Context, Result};
 use daily::journal::Stopped;
-use daily::network::Network;
+use daily::network::{strk, Network};
 use daily::office::{Scores, Terms};
 use daily::program::{Did, Next, Program};
 use serde_json::Value;
@@ -24,7 +29,6 @@ use vault_model::field::{fr, Fr};
 use vault_model::leaving::Collected;
 use vault_model::vault::Placed;
 
-const HOUR: u64 = 3_600;
 /// Test tokens for each member and the funder.
 const GIFT: u64 = 40_000_000;
 /// Far more lasting changes than the program makes without a pause.
@@ -59,30 +63,22 @@ fn address(member: usize, number: u64) -> Fr {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).map(PathBuf::from).collect();
-    let [folder, built] = &args[..] else {
-        bail!("story FOLDER BUILT");
+    let [folder] = &args[..] else {
+        bail!("story FOLDER");
     };
-    ensure!(!folder.exists(), "{} exists", folder.display());
-    let settings = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../circuits/small.json");
-    let network = Network::start(folder, built, &settings, "daily", 5077)?;
-    let told = Story::new(folder, network.clone()).and_then(|mut s| s.tell());
-    network.stop()?;
-    told
+    Story::new(folder, Network::open(folder)?)?.tell()
 }
 
 impl Story {
     fn new(folder: &Path, network: Network) -> Result<Self> {
         let backup = |account: &Key| {
             Ok(Backup {
-                place: network.place.clone(),
+                place: network.deployment.place.clone(),
                 seed: random()?,
                 account: *account,
             })
         };
-        let backups = network.others[1..5]
-            .iter()
-            .map(backup)
-            .collect::<Result<_>>()?;
+        let backups = network.members.iter().map(backup).collect::<Result<_>>()?;
         Ok(Self {
             folder: folder.into(),
             program: Program::open(folder)?,
@@ -123,8 +119,17 @@ impl Story {
     fn day(&self) -> Result<u64> {
         Ok(self.program.chain.status()?.day)
     }
-    fn move_to(&self, day: u64, hour: u64) -> Result<()> {
-        self.network.move_to(day * 24 * HOUR + hour * HOUR)
+    /// A time of the vault's clock on a day.
+    fn at(&self, day: u64, name: &str) -> u64 {
+        day * self.clock("clock.day") + self.clock(name)
+    }
+    fn clock(&self, name: &str) -> u64 {
+        self.program.state.vault.public.settings.get(name)
+    }
+    /// Shortly after a day starts.
+    fn start_of(&self, day: u64) -> u64 {
+        let length = self.clock("clock.day");
+        day * length + length / 24
     }
     /// Runs and checks that every request got what it asked for.
     fn answer(&mut self) -> Result<Vec<Promised>> {
@@ -156,10 +161,17 @@ impl Story {
             self.network.move_to(until)?;
         }
     }
-    /// Starts the next day at one in the morning.
+    /// Starts the next day. A first day that is already under way goes by
+    /// without anybody.
     fn morning(&mut self) -> Result<u64> {
+        if self.program.chain.status()?.sequence == 0
+            && self.program.chain.now()? > self.start_of(self.day()?)
+        {
+            println!("-- the first day is under way, so it stays empty");
+            self.close()?;
+        }
         let day = self.day()?;
-        self.move_to(day, 1)?;
+        self.network.move_to(self.start_of(day))?;
         println!("-- day {day}");
         Ok(day)
     }
@@ -266,8 +278,8 @@ impl Story {
     }
 
     fn tell(&mut self) -> Result<()> {
-        let token = self.network.token;
-        let owner = self.network.others[0];
+        let token = self.network.deployment.token;
+        let owner = self.network.payer;
         let give = |m: &Backup| {
             let args = Args::new().felt(m.account.address).felt(GIFT).felt(0u64);
             call(token, "transfer", args)
@@ -292,6 +304,7 @@ impl Story {
             seeder: SEEDER as u64,
             number: 1,
             fee: 2_000,
+            payback: 3_500,
         };
         self.program.office.publish(first + 1, &[round])?;
         self.twice(Self::close)?;
@@ -345,7 +358,7 @@ impl Story {
         let before = self.wallet(BACKER)?.holding.context("account")?.account;
         self.twice(|s| {
             s.answer()?;
-            s.move_to(day, 22)?;
+            s.network.move_to(s.at(day, "clock.challenge_end"))?;
             s.close()
         })?;
         let after = self.wallet(BACKER)?.holding.context("account")?.account;
@@ -399,16 +412,46 @@ impl Story {
             s.check()
         })?;
         self.leave()?;
-        self.network
-            .move_to(self.program.chain.now()? + 802 * 24 * HOUR)?;
+        if self.network.public {
+            return self.spent();
+        }
+        let vested = 802 * self.clock("clock.day");
+        self.network.move_to(self.program.chain.now()? + vested)?;
         println!("-- 802 days later");
         self.leave()?;
         self.settle_up()
     }
+    /// What every account paid the network.
+    fn spent(&self) -> Result<()> {
+        let network = &self.network;
+        let roles = [
+            network.funder,
+            network.issuer,
+            network.catalog,
+            network.guardian,
+        ];
+        let others = [&network.operators, &network.replicas, &network.members];
+        let accounts = roles.iter().chain(others.into_iter().flatten());
+        for (account, given) in accounts.zip(&network.budget) {
+            let left = self.program.chain.strk(account.address)?;
+            let spent = (given * 1000).saturating_sub(left);
+            println!("{:#x} spent {}", account.address, strk(spent));
+        }
+        let (first, now) = (network.deployment.place.first, self.program.chain.now()?);
+        let began = self.program.chain.time_of(first)?;
+        println!(
+            "{:.1} hours after the deployment",
+            (now - began) as f64 / 3600.0
+        );
+        Ok(())
+    }
 
     /// Does something, goes back, and does it again with a stop at every lasting
-    /// change. Both must end the same.
+    /// change. Both must end the same. A public network has no way back.
     fn twice(&mut self, act: impl Fn(&mut Self) -> Result<()>) -> Result<()> {
+        if self.network.public {
+            return act(self);
+        }
         let saved = self.folder.with_extension("saved");
         let copy = |from: &Path, to: &Path| {
             let _ = fs::remove_dir_all(to);
@@ -461,7 +504,7 @@ impl Story {
         let taken: Option<Vec<Value>> = self.program.journal.read(&slots)?;
         let taken = &taken.context("slots")?[..1];
         self.program.journal.write(&slots, &taken)?;
-        self.move_to(day, 21)?;
+        self.network.move_to(self.at(day, "clock.lock"))?;
         self.run()?;
 
         let archive = Archive(self.program.replicas.clone());
@@ -516,7 +559,7 @@ impl Story {
             .prover
             .prove("collect", &wallet.collected(ticket)?.witness)?;
         let good = wallet.collected(ticket)?;
-        let vault = self.network.place.vault;
+        let vault = self.network.deployment.place.vault;
         let calls = |paid: &Collected, words: &[Felt]| {
             vec![call(vault, "collect", collect_args(paid).felts(words))]
         };
@@ -621,7 +664,7 @@ impl Story {
         ensure!(custody == owed, "{custody:?}");
         ensure!(u128::from(custody.held()) == rest, "{custody:?} and {rest}");
 
-        let token = self.network.token;
+        let token = self.network.deployment.token;
         let mut paid = 0;
         for (member, number) in (0..4).flat_map(|m| (0..3).map(move |n| (m, n))) {
             paid += chain.balance(token, felt(address(member, number)))?;

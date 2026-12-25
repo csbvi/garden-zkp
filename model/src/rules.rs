@@ -30,8 +30,9 @@ pub struct Shape {
     pub note_depth: usize,
     pub min_order: u64,
     pub no_round: u64,
-    pub payback: u64,
     pub fees: (u64, u64),
+    /// The backers' share of what an owner earns, least and most.
+    pub paybacks: (u64, u64),
     pub closing: u64,
 }
 
@@ -51,8 +52,8 @@ impl From<&Settings> for Shape {
             note_depth: size("note_depth"),
             min_order: s.get("asset.min_order"),
             no_round: policy("no_round_days"),
-            payback: policy("payback_bps"),
             fees: (policy("fee_min_bps"), policy("fee_max_bps")),
+            paybacks: (policy("payback_min_bps"), policy("payback_max_bps")),
             closing: policy("closing_days"),
         }
     }
@@ -104,20 +105,28 @@ impl Entry {
             round,
             seeder: 0,
             fee: 0,
-            payback: shape.payback,
+            payback: 0,
             duration: shape.no_round,
             release: 0,
             phase: 0,
         }
     }
-    pub fn round(shape: &Shape, node: u64, owner: u64, round: u64, seeder: u64, fee: u64) -> Self {
+    pub fn round(
+        shape: &Shape,
+        node: u64,
+        owner: u64,
+        round: u64,
+        seeder: u64,
+        fee: u64,
+        payback: u64,
+    ) -> Self {
         Self {
             node,
             owner,
             round,
             seeder,
             fee,
-            payback: shape.payback,
+            payback,
             duration: duration(shape, fee).unwrap_or(0),
             release: 0,
             phase: 1,
@@ -195,9 +204,15 @@ impl Catalog {
             if new.round <= old.round {
                 return Err("round number");
             }
-            duration(shape, new.fee)?;
-            let expected = Entry::round(shape, new.node, new.owner, new.round, new.seeder, new.fee);
-            if *new != expected {
+            if new.payback < shape.paybacks.0 || new.payback > shape.paybacks.1 {
+                return Err("payback");
+            }
+            let same = Entry {
+                duration: duration(shape, new.fee)?,
+                release: 0,
+                ..*new
+            };
+            if *new != same {
                 return Err("terms");
             }
         } else {

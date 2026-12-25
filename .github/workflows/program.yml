@@ -71,12 +71,20 @@ jobs:
         with:
           name: built-${{ matrix.part }}
           path: ${{ runner.temp }}/built
-          retention-days: 3
+          # An approved release is deployed from exactly these files.
+          retention-days: 30
 
+  # On a new local network, and on a local copy of Starknet Sepolia. Nothing is
+  # sent to Sepolia.
   story:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        network: [network, copy]
+    name: story ${{ matrix.network }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -96,7 +104,20 @@ jobs:
         with:
           path: ${{ runner.temp }}/built
           merge-multiple: true
-      - run: bash operator/daily/story.sh "$RUNNER_TEMP/built"
-        timeout-minutes: 25
+      # The copy fetches the state of Sepolia for every transaction.
+      - run: bash operator/daily/story.sh "$RUNNER_TEMP/built" ${{ matrix.network }}
+        timeout-minutes: 45
+      - if: matrix.network == 'copy'
+        name: What a deployment would contain
+        run: |
+          python3 -B scripts/readiness.py "$RUNNER_TEMP"/built/contracts/*.sierra.json \
+              "$RUNNER_TEMP"/built/*/verifier.sierra.json "$RUNNER_TEMP"/built/keys/library.sierra.json
+          operator/daily/target/release/daily release "$RUNNER_TEMP/built" circuits/small.json | tee release.json
+      - if: matrix.network == 'copy'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: release.json
+          retention-days: 30
       - if: failure()
         run: tail -c 20000 "$RUNNER_TEMP/story.log"

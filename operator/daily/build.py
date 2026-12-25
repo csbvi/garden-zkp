@@ -28,7 +28,7 @@ def contracts(work):
         prove.run("scarb", "--target-dir", target, "build", cwd=package)
     for name in ("sepolia_asset_TestAsset", "sepolia_asset_ProofRouter", "sepolia_asset_GardenVault"):
         copy(target / "dev" / name, work / name.rsplit("_", 1)[1])
-    shutil.copyfile(target / "dev/account_AccountUpgradeable.contract_class.json", work / "Account.sierra.json")
+    copy(target / "dev/account_AccountUpgradeable", work / "Account")
 
 
 def copy(built, to):

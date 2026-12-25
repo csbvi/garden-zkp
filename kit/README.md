@@ -22,7 +22,7 @@ cargo build --release --locked --manifest-path kit/Cargo.toml
 With a [local network and the daily program](../operator/daily/README.md) in `RUN`:
 
 ```sh
-kit new RUN/place.json ACCOUNT --backup me.json   # then type the account's key
+kit new RUN/deployment.json ACCOUNT --backup me.json   # then type the account's key
 kit enrol --backup me.json --circuits BUILT --intake RUN/intake
 kit deposit 5000000 --backup me.json --archive RUN/replica-0 --intake RUN/intake
 kit show --backup me.json --archive RUN/replica-0
@@ -30,7 +30,7 @@ kit order order.json enter 0 1000000 --backup me.json --archive RUN/replica-0
 kit send order.json --backup me.json --intake RUN/intake
 ```
 
-`order` prints a quote before anything is sent: the fee, the principal that can be redeemed one for one, and how long shares of the owner's earnings vest. Those earnings may be zero. A seed or a transfer also needs `kit sign order.json` from the node's owner or the recipient.
+`order` prints a quote before anything is sent: the fee, the principal that can be redeemed one for one, the backers' part of the owner's earnings, and how long it vests. Those earnings may be zero. A seed or a transfer also needs `kit sign order.json` from the node's owner or the recipient.
 
 Orders count for one day. An order that misses the day's lock expires, and nothing is charged.
 

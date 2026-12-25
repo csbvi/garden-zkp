@@ -136,9 +136,7 @@ fn round(node: u8, number: u32, owner: u8, seeder: u8, fee: u16) -> Entry {
 }
 fn empty(node: u8, number: u32, owner: u8) -> Entry {
     let (fee, duration) = (0, 800);
-    Entry {
-        node, owner, round: number, seeder: 0, fee, payback: 2000, duration, release: 0, phase: 0,
-    }
+    Entry { node, owner, round: number, seeder: 0, fee, payback: 0, duration, release: 0, phase: 0 }
 }
 fn leaf(e: Entry) -> u256 {
     let fields = array![
@@ -183,13 +181,14 @@ fn a_catalog_is_refused_for_each_broken_rule() {
         (Entry { owner: 0, ..good }, 'owner'), (Entry { seeder: 0, ..good }, 'owner'),
         (Entry { round: 0, ..good }, 'round'), (Entry { fee: 799, ..good }, 'fee'),
         (Entry { fee: 2001, ..good }, 'fee'), (Entry { duration: 405, ..good }, 'terms'),
-        (Entry { payback: 1999, ..good }, 'terms'), (Entry { release: 1, ..good }, 'terms'),
-        (Entry { phase: CLOSING, ..good }, 'phase'), (Entry { phase: ENDED, ..good }, 'phase'),
-        (Entry { phase: 4, ..good }, 'entry'), (Entry { round: 1, ..empty(0, 0, 1) }, 'vacant'),
+        (Entry { payback: 999, ..good }, 'payback'), (Entry { payback: 5001, ..good }, 'payback'),
+        (Entry { release: 1, ..good }, 'terms'), (Entry { phase: CLOSING, ..good }, 'phase'),
+        (Entry { phase: ENDED, ..good }, 'phase'), (Entry { phase: 4, ..good }, 'entry'),
+        (Entry { round: 1, ..empty(0, 0, 1) }, 'vacant'),
         (Entry { seeder: 2, ..empty(0, 0, 1) }, 'vacant'),
         (Entry { fee: 800, ..empty(0, 0, 1) }, 'vacant'),
         (Entry { duration: 125, ..empty(0, 0, 1) }, 'vacant'),
-        (Entry { payback: 0, ..empty(0, 0, 1) }, 'vacant'),
+        (Entry { payback: 2000, ..empty(0, 0, 1) }, 'vacant'),
         (Entry { release: 1, ..empty(0, 0, 1) }, 'vacant'),
     ];
     while let Some((entry, reason)) = cases.pop_front() {
@@ -217,7 +216,8 @@ fn a_round_runs_through_its_phases() {
         (Entry { round: 6, ..open }, 'terms'), (Entry { owner: 3, ..open }, 'terms'),
         (Entry { seeder: 1, ..open }, 'terms'),
         (Entry { fee: 801, duration: duration(801), ..open }, 'terms'),
-        (Entry { phase: ENDED, ..open }, 'phase'), (empty(0, 5, 1), 'phase'),
+        (Entry { payback: 2001, ..open }, 'terms'), (Entry { phase: ENDED, ..open }, 'phase'),
+        (empty(0, 5, 1), 'phase'),
     ];
     while let Some((entry, reason)) = cases.pop_front() {
         t.refused(was, try_publish(t, 3, array![entry]), reason);
@@ -255,7 +255,7 @@ fn a_round_runs_through_its_phases() {
     // Then it can go to another member, with a round above its last.
     let was = t.print();
     t.refused(was, try_publish(t, 35, array![round(0, 5, 2, 1, 900)]), 'round');
-    publish(t, 35, array![round(0, 6, 2, 1, 900)]);
+    publish(t, 35, array![Entry { payback: 5000, ..round(0, 6, 2, 1, 900) }]);
 }
 
 /// The last day of a round is followed by an empty node on its own, however late closes are.
@@ -297,7 +297,7 @@ fn a_new_round_may_follow_an_ended_one_at_once() {
     }
     publish(t, 33, array![Entry { phase: ENDED, ..open }]);
     t.miss(32);
-    publish(t, 34, array![round(0, 6, 1, 1, 2000)]);
+    publish(t, 34, array![Entry { payback: 1000, ..round(0, 6, 1, 1, 2000) }]);
     let (_, entries) = t.vault.catalog();
     assert_eq!((*entries.at(0).phase, *entries.at(1).phase), (OPEN, NONE));
 }

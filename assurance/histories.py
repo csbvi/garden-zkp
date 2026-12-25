@@ -22,6 +22,7 @@ FAULTS = [
      'day = self.days[d["day"]]\n', 'day = self.days[d["day"]]._replace(catalog=self.catalog)\n'),
     ("an owner without backing loses the payback",
      "// 10000 if backing else 0", "// 10000 if node is not None else 0"),
+    ("every round shares a fifth with its backers", "day.catalog[node].payback // 10000", "2000 // 10000"),
     ("an owner's own share always vests over 800 days",
      "durations[member][-1] = day.catalog[node].duration", "pass"),
     ("inactive positions keep their points",
@@ -94,26 +95,27 @@ class History:
         if r.random() < 0.05:
             old = r.choice(catalog)
             self.do("publish", entries=[r.choice([
-                old._replace(fee=old.fee + 1, phase=1), old._replace(phase=3), old._replace(release=1),
+                old._replace(fee=old.fee + 1, phase=1), old._replace(payback=old.payback + 1, phase=1), old._replace(phase=3), old._replace(release=1),
                 old._replace(round=old.round + 1, phase=0), old._replace(owner=r.randint(0, self.members))])])
         taken = {e.owner for e in catalog if e.owner and e.phase != 3}
         entries = []
         for old in catalog:
             free = [m for m in members if m not in taken]
-            fee, seeder, new = r.randint(800, 2000), r.choice(members or [0]), None
+            fee, payback = r.randint(800, 2000), r.randint(1000, 5000)
+            seeder, new = r.choice(members or [0]), None
             if old.phase == 0 and r.random() < 0.5 and (free or old.owner):
                 if r.random() < 0.3:
                     new = rules.vacant(old.node, r.choice(free or [old.owner]), old.round)
                 else:
                     owner = old.owner or r.choice(free)
-                    new = rules.opened(old.node, owner, old.round + r.randint(1, 3), seeder, fee)
+                    new = rules.opened(old.node, owner, old.round + r.randint(1, 3), seeder, fee, payback)
                 taken.discard(old.owner)
             elif old.phase == 1 and r.random() < 0.12:
                 new = old._replace(phase=2)
             elif old.phase == 2 and closing[old.node] >= 2 and r.random() < 0.5:
                 new = old._replace(phase=3)
             elif old.phase == 3 and old.owner not in taken and r.random() < 0.3:
-                new = rules.opened(old.node, old.owner, old.round + 1, seeder, fee)
+                new = rules.opened(old.node, old.owner, old.round + 1, seeder, fee, payback)
             if new:
                 taken.add(new.owner)
                 entries.append(new)
