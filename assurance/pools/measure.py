@@ -144,8 +144,10 @@ async def play(work):
                       key_pair=KeyPair.from_private_key(int(given["private_key"], 16)))
 
     async def declare(path):
+        # The client cannot read a negative number in a hint. Hints are not part of the class hash.
+        casm = {**json.loads(Path(f"{path}.casm.json").read_text()), "hints": []}
         made = await Contract.declare_v3(account, Path(f"{path}.sierra.json").read_text(), auto_estimate=True,
-                                         compiled_contract_casm=Path(f"{path}.casm.json").read_text())
+                                         compiled_contract_casm=json.dumps(casm))
         await made.wait_for_acceptance(check_interval=0.1)
         return made.class_hash
 
