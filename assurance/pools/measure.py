@@ -55,12 +55,10 @@ def control(method, **params):
     return answer["result"]
 
 
-def local(path):
-    """A class as starknet-devnet has to see it. It takes the Sierra version from a field that is 0.1.0 in
-    every class, and would then charge the old rate. The hash of a class does not cover that field."""
-    built = json.loads(Path(f"{path}.sierra.json").read_text())
-    built["contract_class_version"] = ".".join(str(int(x, 16)) for x in built["sierra_program"][:3])
-    return json.dumps(built)
+def version(built):
+    """The Sierra version of a class. starknet-devnet looks for it in a field that is 0.1.0 in every class,
+    and would then charge the old rate. The network's hash of a class does not cover that field."""
+    return ".".join(str(int(x, 16)) for x in built["sierra_program"][:3])
 
 
 class Prover:
@@ -139,7 +137,9 @@ def level_at(level, i, blank):
 
 async def play(work, account_age, timed):
     from poseidon_py.poseidon_hash import poseidon_hash_many
-    from starknet_py.contract import Contract
+    from starknet_py.common import create_casm_class
+    from starknet_py.hash.casm_class_hash import compute_casm_class_hash
+    from starknet_py.hash.hash_method import HashMethod
     from starknet_py.hash.selector import get_selector_from_name
     from starknet_py.net.account.account import Account
     from starknet_py.net.client_models import Call
@@ -156,10 +156,12 @@ async def play(work, account_age, timed):
     async def declare(path):
         # The client cannot read a negative number in a hint. Hints are not part of the class hash.
         casm = {**json.loads(Path(f"{path}.casm.json").read_text()), "hints": []}
-        made = await Contract.declare_v3(account, local(path), auto_estimate=True,
-                                         compiled_contract_casm=json.dumps(casm))
-        await made.wait_for_acceptance(check_interval=0.1)
-        return made.class_hash
+        compiled = compute_casm_class_hash(create_casm_class(json.dumps(casm)), HashMethod.BLAKE2S)
+        made = await account.sign_declare_v3(Path(f"{path}.sierra.json").read_text(), compiled, auto_estimate=True)
+        made.contract_class.contract_class_version = version(json.loads(Path(f"{path}.sierra.json").read_text()))
+        sent = await client.declare(made)
+        await client.wait_for_tx(sent.transaction_hash, check_interval=0.1)
+        return sent.class_hash
 
     async def deploy(path, words):
         made = Deployer(account_address=account.address).create_contract_deployment_raw(await declare(path),
@@ -263,9 +265,10 @@ async def play(work, account_age, timed):
 
 def network(work, account_age):
     """Starknet charges everything that an account older than Sierra 1.7.0 calls at a higher rate."""
-    account = work / f"{account_age}-account.json"
-    account.write_text(local(work / "contracts/Account") if account_age == "new" else
-                       (work / "contracts/Account.sierra.json").read_text())
+    account, built = work / "account.json", json.loads((work / "contracts/Account.sierra.json").read_text())
+    if account_age == "new":
+        built["contract_class_version"] = version(built)
+    account.write_text(json.dumps(built))
     log = open(work / "devnet.log", "w")
     process = subprocess.Popen(["starknet-devnet", "--seed", "1", "--accounts", "1", "--port", str(PORT),
                                 "--timeout", "600", "--initial-balance", str(10**24), "--chain-id", "TESTNET",
