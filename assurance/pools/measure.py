@@ -78,6 +78,7 @@ class Prover:
         (folder / "proof.json").write_text(json.dumps({**proof, "curve": "bn128"}))
         data = self.encode(self.key.from_json(str(folder / "keys/vk.json")),
                            self.proof.from_json(str(folder / "proof.json"), str(folder / "public.json")))
+        data = [data[0] + 2, *halves(number(given["digest"])), *data[1:]]
         return data, dict(circuit=name, witness_seconds=witness, proof_seconds=native, proof_felts=len(data))
 
 

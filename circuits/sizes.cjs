@@ -31,7 +31,7 @@ for (const [size, z] of Object.entries({ small, full, compact })) {
 // The pools, measured in assurance/pools. Every tree has the same depth, and an
 // epoch is a week.
 const pool = { D: 32, NOTES: 8, RECORDS: 5, STEP: 7 };
-const pooled = (name, ...given) => `{public [point]} = ${name}(${given.join(", ")})`;
+const pooled = (name, ...given) => `= ${name}(${given.join(", ")})`;
 Object.assign(mains, {
     pool_stake: ["stake.circom", pooled("StakeCash", pool.D)],
     pool_claim: ["claim.circom", pooled("Claim", pool.D, pool.STEP)],

@@ -5,8 +5,7 @@ include "note.circom";
 // comes back as a third. The contract learns the node and the amount.
 template StakeCash(D) {
     signal input point;
-    signal output digest;
-    signal output value;
+    signal output statement;
 
     signal input context;
     signal input root;
@@ -72,6 +71,5 @@ template StakeCash(D) {
     words.x[8] <== change.out;
     words.x[9] <== stake.out;
     words.x[10] <== memo;
-    digest <== words.digest;
-    value <== words.value;
+    statement <== words.statement;
 }

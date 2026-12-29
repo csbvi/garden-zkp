@@ -17,8 +17,7 @@ const fail = text => { throw new Error(text); };
 
 async function good(circuit, words, input, what) {
     const witness = await circuit.witness(input) ?? fail(`${what} was refused`);
-    const { digest, value } = open(words, input.point);
-    if (witness[1] !== digest || witness[2] !== value) fail(`${what} proves other words`);
+    if (witness[1] !== open(words, input.point).statement) fail(`${what} proves other words`);
     proofs++;
 }
 async function bad(circuit, input, what) {

@@ -16,11 +16,12 @@ function WORDS_TAG() { return 0x574f524453; }
 // fixes the words. The contract derives the point from the digest and its own
 // words, so a prover learns it only after choosing. Both then compute the sum of
 // word i times point^(i+1). Two lists that differ agree at no more than n points.
+// The three numbers are hashed into one, because every public input of a proof
+// costs the contract far more than a hash.
 template Words(n) {
     signal input x[n];
     signal input point;
-    signal output digest;
-    signal output value;
+    signal output statement;
     component hash = W(WORDS_TAG(), n);
     signal sum[n+1];
     sum[n] <== 0;
@@ -28,8 +29,13 @@ template Words(n) {
         hash.x[i] <== x[i];
         sum[i] <== (sum[i+1] + x[i]) * point;
     }
-    digest <== hash.out;
-    value <== sum[0];
+    component inner = P();
+    inner.a <== hash.out;
+    inner.b <== point;
+    component outer = P();
+    outer.a <== inner.out;
+    outer.b <== sum[0];
+    statement <== outer.out;
 }
 
 // A field element below 2^(sum of widths), cut into its parts, lowest first.

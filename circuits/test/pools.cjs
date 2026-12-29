@@ -49,11 +49,12 @@ const lineOf = ({ secret, zone, from, until }) => hash("ZONE", subject(secret), 
 const marker = (secret, note) => W("MARK", secret, note);
 const next = (secret, mark) => W("SALT-REST", secret, mark);
 
-// The two numbers a contract compares with the proof, for a point of its choice.
+// The digest a member sends, and the one public input for a point the contract chose.
 function open(words, point) {
     let value = 0n;
     for (const word of [...words].reverse()) value = (value + word) * point % FIELD;
-    return { digest: hash("WORDS", ...words), value };
+    const digest = hash("WORDS", ...words);
+    return { digest, statement: P(P(digest, point), value) };
 }
 
 class Pool {

@@ -91,11 +91,11 @@ function claim(name, note, part, destination, wrong = []) {
     return taken.rest;
 }
 const rest = claim("claim to a wallet", sent.note, 60n, WALLET, [
-    ["one atom more", c => ({ amount: c.amount + 1n }), "point"],
-    ["another wallet", c => ({ destination: c.destination + 1n }), "point"],
+    ["one atom more", c => ({ amount: c.amount + 1n }), "statement"],
+    ["another wallet", c => ({ destination: c.destination + 1n }), "statement"],
     ["another node", () => ({ node: FILLED }), "roll the node"],
-    ["another marker", c => ({ marker: c.marker + 1n }), "point"],
-    ["another note", c => ({ notes: [c.notes[0] + 1n, c.notes[1]] }), "point"],
+    ["another marker", c => ({ marker: c.marker + 1n }), "statement"],
+    ["another note", c => ({ notes: [c.notes[0] + 1n, c.notes[1]] }), "statement"],
     ["an unknown root", c => ({ roots: [c.roots[0] + 1n, c.roots[1]] }), "root"],
 ]);
 append(0, "add 1 note");

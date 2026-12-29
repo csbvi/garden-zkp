@@ -11,8 +11,7 @@ include "note.circom";
 // is an older record that the contract knows.
 template Claim(D, STEP) {
     signal input point;
-    signal output digest;
-    signal output value;
+    signal output statement;
 
     signal input context;
     signal input noteRoot;
@@ -224,6 +223,5 @@ template Claim(D, STEP) {
     words.x[12] <== cash.out;
     words.x[13] <== destination;
     words.x[14] <== memo;
-    digest <== words.digest;
-    value <== words.value;
+    statement <== words.statement;
 }

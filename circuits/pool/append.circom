@@ -6,8 +6,7 @@ include "note.circom";
 // for the tree of notes and 5 for the tree of saved records.
 template Append(B, D, WIDTH) {
     signal input point;
-    signal output digest;
-    signal output value;
+    signal output statement;
     signal input before;
     signal input after;
     signal input batch;
@@ -55,6 +54,5 @@ template Append(B, D, WIDTH) {
     }
     old.root === before;
     new.root === after;
-    digest <== words.digest;
-    value <== words.value;
+    statement <== words.statement;
 }

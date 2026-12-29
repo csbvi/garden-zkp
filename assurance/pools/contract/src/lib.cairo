@@ -450,24 +450,26 @@ pub mod Pools {
             self.lines.write((tree, state.waiting), hash);
             self.trees.write(tree, state);
         }
-        /// The proof gives its digest of the words. The point follows from that digest and from the
-        /// contract's own words, so the prover could not know it before choosing them.
+        /// The proof starts with its digest of the words. The point follows from that digest and
+        /// from the contract's own words, so the prover could not know it before choosing them.
         #[inline(never)]
         fn check(self: @ContractState, kind: u8, words: Span<u256>, proof: Span<felt252>) {
-            let class_hash = self.verifiers.read(kind);
-            let public = IGroth16VerifierBN254LibraryDispatcher { class_hash }
-                .verify_groth16_proof_bn254(proof)
-                .expect('proof');
-            assert(public.len() == 3, 'public inputs');
-            let digest = *public.at(0);
-            let mut seed = array![digest.low.into(), digest.high.into()];
+            let mut proof = proof;
+            let low = *proof.pop_front().expect('digest');
+            let high = *proof.pop_front().expect('digest');
+            let mut seed = array![low, high];
             for word in words {
                 seed.append((*word).low.into());
                 seed.append((*word).high.into());
             }
             let point = poseidon_hash_span(seed.span());
-            assert(*public.at(2) == point.into(), 'point');
-            assert(*public.at(1) == evaluate(words, point), 'words');
+            let digest = u256 { low: low.try_into().unwrap(), high: high.try_into().unwrap() };
+            let statement = pair(pair(digest, point.into()), evaluate(words, point));
+            let class_hash = self.verifiers.read(kind);
+            let public = IGroth16VerifierBN254LibraryDispatcher { class_hash }
+                .verify_groth16_proof_bn254(proof)
+                .expect('proof');
+            assert(public.len() == 1 && *public.at(0) == statement, 'statement');
         }
     }
 }
