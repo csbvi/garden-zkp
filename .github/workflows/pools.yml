@@ -75,5 +75,5 @@ jobs:
       - if: failure()
         run: tail -n 50 "$RUNNER_TEMP/work/devnet.log"
       - if: always()
-        run: scarb fmt --check && cat Scarb.lock && git diff --exit-code -- Scarb.lock
+        run: scarb fmt --check && git diff --exit-code -- Scarb.lock
         working-directory: assurance/pools/contract

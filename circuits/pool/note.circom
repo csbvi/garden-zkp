@@ -16,8 +16,8 @@ function WORDS_TAG() { return 0x574f524453; }
 // fixes the words. The contract derives the point from the digest and its own
 // words, so a prover learns it only after choosing. Both then compute the sum of
 // word i times point^(i+1). Two lists that differ agree at no more than n points.
-// The three numbers are hashed into one, because every public input of a proof
-// costs the contract far more than a hash.
+// The three numbers are hashed into one, which costs the contract less than a
+// proof with three public inputs.
 template Words(n) {
     signal input x[n];
     signal input point;

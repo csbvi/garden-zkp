@@ -351,6 +351,10 @@ pub mod Pools {
             assert(follow(before, record.span()) == self.lines.read((RECORDS, at)), 'record');
             let first = record.span().slice(0, 4);
             self.reposition(first, [0, 0, 0], roots, marker, notes, memo, proof);
+            let place = (*record.span()[0]).high; // of the week and the node in the first word
+            let epoch = (place % 0x100000000).try_into().unwrap();
+            let node = (place / 0x100000000).try_into().unwrap();
+            self.emit(Moved { marker, node, epoch, amount: 0 });
         }
 
         fn context(self: @ContractState) -> felt252 {
