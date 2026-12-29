@@ -137,6 +137,7 @@ async def play(work):
     from starknet_py.net.full_node_client import FullNodeClient
     from starknet_py.net.models import StarknetChainId
     from starknet_py.net.signer.stark_curve_signer import KeyPair
+    from starknet_py.net.udc_deployer.deployer import Deployer
 
     client = FullNodeClient(node_url=f"http://127.0.0.1:{PORT}/rpc")
     given = control("devnet_getPredeployedAccounts")[0]
@@ -151,12 +152,11 @@ async def play(work):
         await made.wait_for_acceptance(check_interval=0.1)
         return made.class_hash
 
-    async def deploy(path, args):
-        abi = json.loads(Path(f"{path}.sierra.json").read_text())["abi"]
-        made = await Contract.deploy_contract_v3(account, await declare(path), auto_estimate=True, constructor_args=args,
-                                                 abi=abi if isinstance(abi, list) else json.loads(abi))
-        await made.wait_for_acceptance(check_interval=0.1)
-        return made.deployed_contract.address
+    async def deploy(path, words):
+        made = Deployer(account_address=account.address).create_contract_deployment_raw(await declare(path),
+                                                                                        raw_calldata=words)
+        await send([made.call])
+        return made.address
 
     async def send(calls):
         sent = await account.execute_v3(calls, auto_estimate=True)
@@ -172,7 +172,7 @@ async def play(work):
     start = int((await client.get_block()).timestamp) + 10
     empty = json.loads(subprocess.check_output(["node", "-e", """const { rootOf } = require(process.argv[1]);
         console.log(JSON.stringify(rootOf([], 32).toString()));""", ROOT / "circuits/test/crypto.cjs"]))
-    pools = await deploy(work / "pools/Pools", [token, account.address, start, WEEK, int(empty), verifiers])
+    pools = await deploy(work / "pools/Pools", [token, account.address, start, WEEK, *halves(int(empty)), *verifiers])
     context, = await view("context")
     text = subprocess.check_output(["node", HERE / "story.cjs", str(context), str(poseidon_hash_many(MEMO))], text=True)
     steps = json.loads(text)["steps"]
