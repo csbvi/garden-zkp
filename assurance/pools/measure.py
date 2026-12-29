@@ -55,6 +55,14 @@ def control(method, **params):
     return answer["result"]
 
 
+def local(path):
+    """A class as starknet-devnet has to see it. It takes the Sierra version from a field that is 0.1.0 in
+    every class, and would then charge the old rate. The hash of a class does not cover that field."""
+    built = json.loads(Path(f"{path}.sierra.json").read_text())
+    built["contract_class_version"] = ".".join(str(int(x, 16)) for x in built["sierra_program"][:3])
+    return json.dumps(built)
+
+
 class Prover:
     """Makes the calldata of a proof. Times are for one process that starts from the files."""
     def __init__(self, work):
@@ -129,7 +137,7 @@ def level_at(level, i, blank):
     return level.get(i, blank)
 
 
-async def play(work):
+async def play(work, account_age, timed):
     from poseidon_py.poseidon_hash import poseidon_hash_many
     from starknet_py.contract import Contract
     from starknet_py.hash.selector import get_selector_from_name
@@ -148,7 +156,7 @@ async def play(work):
     async def declare(path):
         # The client cannot read a negative number in a hint. Hints are not part of the class hash.
         casm = {**json.loads(Path(f"{path}.casm.json").read_text()), "hints": []}
-        made = await Contract.declare_v3(account, Path(f"{path}.sierra.json").read_text(), auto_estimate=True,
+        made = await Contract.declare_v3(account, local(path), auto_estimate=True,
                                          compiled_contract_casm=json.dumps(casm))
         await made.wait_for_acceptance(check_interval=0.1)
         return made.class_hash
@@ -181,7 +189,7 @@ async def play(work):
     await send([Call(token, get_selector_from_name("approve"), [pools, 2**64, 0]),
                 Call(token, get_selector_from_name("transfer"), [pools, 6 * 10**8, 0])])
 
-    prover, weeks, rows, timed = Prover(work), {}, [], {}
+    prover, weeks, rows = Prover(work), {}, []
     memo = [len(MEMO), *MEMO]
 
     def words(call, proof):
@@ -242,7 +250,7 @@ async def play(work):
         if "again" in step:
             await refused(step["calls"][0], proof, step["again"])
         await check(step.get("after", []))
-        rows.append(dict(step=step["name"], calls=len(calls), l2_gas=used.l2_gas, l1_data_gas=used.l1_data_gas,
+        rows.append(dict(account=account_age, step=step["name"], calls=len(calls), l2_gas=used.l2_gas, l1_data_gas=used.l1_data_gas,
                          calldata=sum(len(call.calldata) for call in calls), **more))
         prove.report(**rows[-1])
     paid, _ = await client.call_contract(Call(token, get_selector_from_name("balance_of"), [0x5AFE]))
@@ -250,7 +258,25 @@ async def play(work):
                   if call["f"] == "claim" and number(call["destination"]))
     if paid != claimed:
         raise SystemExit("the wallet received another amount")
-    (work / "results.json").write_text(json.dumps(rows, indent=1))
+    return rows
+
+
+def network(work, account_age):
+    """Starknet charges everything that an account older than Sierra 1.7.0 calls at a higher rate."""
+    account = work / f"{account_age}-account.json"
+    account.write_text(local(work / "contracts/Account") if account_age == "new" else
+                       (work / "contracts/Account.sierra.json").read_text())
+    log = open(work / "devnet.log", "w")
+    process = subprocess.Popen(["starknet-devnet", "--seed", "1", "--accounts", "1", "--port", str(PORT),
+                                "--timeout", "600", "--initial-balance", str(10**24), "--chain-id", "TESTNET",
+                                "--account-class-custom", str(account)], stdout=log, stderr=log)
+    for _ in range(100):
+        try:
+            control("devnet_getPredeployedAccounts")
+            break
+        except OSError:
+            time.sleep(0.2)
+    return process
 
 
 def main(work):
@@ -260,19 +286,15 @@ def main(work):
     with ProcessPoolExecutor(min(4, os.cpu_count())) as pool:
         for job in [pool.submit(build_one, name, work) for name in CIRCUITS]:
             job.result()
-    log = open(work / "devnet.log", "w")
-    network = subprocess.Popen(["starknet-devnet", "--seed", "1", "--accounts", "1", "--port", str(PORT), "--timeout", "600",
-                                "--initial-balance", str(10**24), "--chain-id", "TESTNET"], stdout=log, stderr=log)
-    try:
-        for _ in range(100):
-            try:
-                control("devnet_getPredeployedAccounts")
-                break
-            except OSError:
-                time.sleep(0.2)
-        asyncio.run(play(work))
-    finally:
-        network.terminate()
+    rows, timed = [], {}
+    for account_age in ("new", "old"):
+        process = network(work, account_age)
+        try:
+            rows += asyncio.run(play(work, account_age, timed))
+        finally:
+            process.terminate()
+            process.wait()
+    (work / "results.json").write_text(json.dumps(rows, indent=1))
 
 
 if __name__ == "__main__":
