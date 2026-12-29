@@ -28,6 +28,17 @@ for (const [size, z] of Object.entries({ small, full, compact })) {
     mains[`award_${size}`] = ["award.circom", main("LateAward", z.M, z.N, z.O, z.F, z.P, policy.no_round_days)];
 }
 
+// The pools, measured in assurance/pools. Every tree has the same depth, and an
+// epoch is a week.
+const pool = { D: 32, NOTES: 8, RECORDS: 5, STEP: 7 };
+const pooled = (name, ...given) => `= ${name}(${given.join(", ")})`;
+Object.assign(mains, {
+    pool_stake: ["stake.circom", pooled("StakeCash", pool.D)],
+    pool_claim: ["claim.circom", pooled("Claim", pool.D, pool.STEP)],
+    pool_notes: ["append.circom", pooled("Append", pool.NOTES, pool.D, 1)],
+    pool_records: ["append.circom", pooled("Append", pool.RECORDS, pool.D, 5)],
+});
+
 // The settings in the order the vault hashes them, with one of its two clocks.
 function settings(z, clock) {
     const groups = { ...profile, clock: profile.clocks[clock],
@@ -46,4 +57,4 @@ for (const clock of ["daily", "short"]) {
     }
 }
 
-module.exports = { small, full, mains, places, batchDepth, settings };
+module.exports = { small, full, pool, mains, places, batchDepth, settings };

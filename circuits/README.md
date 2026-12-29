@@ -7,6 +7,7 @@ The relations of [protocol version 1](../protocol/v1), written in Circom. They a
 | `lib/` | Hashes, trees, bounds, signature, encryption, records, vesting and the reward rules |
 | `close/` | The daily close and the missed day: `slot.circom` judges one order, `close.circom` does the rest |
 | `member/` | Collect, exit, keys and challenge, which a member proves alone, and the late award |
+| `pool/` | A measurement for a later version, apart from version 1: stake, claim and tree batches for [public node totals](../assurance/pools/README.md) |
 | `test/` | The tests, with their own JavaScript version of the encodings and rules |
 
 `tags.cjs` writes `lib/tags.circom` from the profile, and `sizes.cjs` lists every circuit that is built. Each comes as `close_full` and `close_small`, `collect_full` and `collect_small`, and so on. `keys` has no sizes, so one circuit serves both. A third size, `_compact`, is that of the histories the model prepares.
@@ -23,6 +24,7 @@ node circuits/test/lib.cjs     # the library, against the published vectors
 node circuits/test/close.cjs   # random days, and days with one rule broken
 node circuits/test/member.cjs  # the same for every other circuit
 node circuits/test/model.cjs PROGRAM  # every input prepared by the model's binary
+node circuits/test/pool.cjs WORK      # random histories of the pool circuits, compiled into WORK/NAME
 python3 circuits/prove.py compile exit_small WORK
 python3 circuits/prove.py prove exit_small WORK --cairo
 ```

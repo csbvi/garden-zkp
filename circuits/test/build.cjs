@@ -18,7 +18,8 @@ function compile(name, include, main, { out, wasm = true, optimize = "--O2" } = 
     const work = out ?? mkdtempSync(join(tmpdir(), "circuit-"));
     const source = join(work, "source");
     mkdirSync(source, { recursive: true });
-    for (const folder of [LIBRARY, join(ROOT, "lib"), join(ROOT, "close"), join(ROOT, "member"), join(ROOT, "test")]) {
+    for (const folder of [LIBRARY, join(ROOT, "lib"), join(ROOT, "close"), join(ROOT, "member"), join(ROOT, "pool"),
+        join(ROOT, "test")]) {
         if (!existsSync(folder)) continue;
         for (const file of readdirSync(folder).filter(file => file.endsWith(".circom"))) {
             const text = readFileSync(join(folder, file), "utf8");
