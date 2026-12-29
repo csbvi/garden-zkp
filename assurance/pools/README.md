@@ -19,17 +19,17 @@ The contract never hashes a list in BN254. The proof gives a digest of the list,
 
 ## Measured
 
-29 December 2026, one run on a GitHub runner with 4 processors and starknet-devnet 0.12.0. Gas is L2 gas in millions for the whole transaction. All rows are in [results.json](results.json).
+29 December 2026, on a GitHub runner with 4 processors and starknet-devnet 0.12.0. Gas is L2 gas in millions for the whole transaction. All rows of the last run are in [results.json](results.json).
 
 | Action | New account | Old account |
 | --- | ---: | ---: |
-| Stake from private cash | 51.8 | 140.0 |
-| Claim to a wallet | 52.0 | 139.6 |
-| Claim to private cash | 51.8 | 139.6 |
-| Carry a position over several changes of Zone | 50.0 | 139.3 |
+| Stake from private cash | 51.9 | 140.1 |
+| Claim to a wallet | 51.6 to 52.0 | 139.3 to 139.4 |
+| Claim to private cash | 51.7 | 139.6 |
+| Carry a position over several changes of Zone | 50.0 | 139.4 |
 | Stake from a public wallet, no proof | 6.1 | 10.8 |
 | Bring one node a week forward | 4.3 to 5.4 | 4.6 to 5.6 |
-| Add 1 note to the tree | 48.7 | 138.4 |
+| Add 1 note to the tree | 48.7 | 138.3 to 138.4 |
 | Add 256 notes | 59.1 | 148.7 |
 | Add 32 weekly records | 55.3 to 56.1 | 145.1 to 145.7 |
 
@@ -37,12 +37,14 @@ An old account has a class from before Sierra 1.7.0. Starknet charges everything
 
 | Circuit | Constraints | Witness | Native proof, 4 processors | JavaScript, 1 thread, both |
 | --- | ---: | ---: | ---: | ---: |
-| Stake | 19,567 | 0.2 s | 0.3 s | 5.0 s |
-| Claim | 49,684 | 1.8 s | 0.6 s | 11.3 s |
-| Add 32 records | 39,103 | 0.6 s | 0.6 s | 9.8 s |
-| Add 256 notes | 84,226 | 0.5 s | 1.2 s | 17.5 s |
+| Stake | 19,567 | 0.2 s | 0.2 s | 4.1 s |
+| Claim | 49,684 | 1.3 s | 0.5 s | 9.1 s |
+| Add 32 records | 39,103 | 0.4 s | 0.4 s | 8.0 s |
+| Add 256 notes | 84,226 | 0.4 s | 0.8 s | 14.4 s |
 
-The contract has 34,249 of the 81,920 bytecode felts allowed, 42%.
+The runners differ. On the slowest one a claim took 1.9 s, 0.6 s and 11.3 s.
+
+The contract has 34,504 of the 81,920 bytecode felts allowed, 42%.
 
 ## Checked
 
