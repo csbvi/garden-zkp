@@ -1,8 +1,7 @@
-//! Node Pools with public totals and private owners. A measurement, never to be deployed with value.
+//! Node Pools with public totals and private owners. A measurement, never to hold value.
 pub mod node;
 pub mod words;
 use node::{Node, Saved};
-use starknet::ContractAddress;
 
 pub const NOTES: u8 = 0;
 pub const RECORDS: u8 = 1;
@@ -350,7 +349,8 @@ pub mod Pools {
             assert(at != 0 && at <= self.trees.read(RECORDS).waiting, 'record');
             let before = self.lines.read((RECORDS, at - 1));
             assert(follow(before, record.span()) == self.lines.read((RECORDS, at)), 'record');
-            self.reposition(record.span().slice(0, 4), [0, 0, 0], roots, marker, notes, memo, proof);
+            let first = record.span().slice(0, 4);
+            self.reposition(first, [0, 0, 0], roots, marker, notes, memo, proof);
         }
 
         fn context(self: @ContractState) -> felt252 {

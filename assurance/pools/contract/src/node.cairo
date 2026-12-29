@@ -212,7 +212,8 @@ fn price(node: Node) -> (u64, u128) {
     }
 }
 fn bought(amount: u64, price_g: u64, price_lp: u128) -> u128 {
-    (amount.into() * price_lp.into() / price_g.into()).try_into().unwrap()
+    let value: u256 = amount.into() * price_lp.into();
+    (value / price_g.into()).try_into().unwrap()
 }
 /// Adds value to every LP. All of it starts locked, the operator's part too.
 fn rise(ref node: Node, amount: u64) -> u256 {

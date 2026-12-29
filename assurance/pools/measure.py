@@ -252,8 +252,8 @@ async def play(work):
 
 def main(work):
     work.mkdir(parents=True, exist_ok=True)
-    build_one("contracts", work)
-    build_one("pools", work)  # the first builds fetch what the others share
+    build_one("pools", work)
+    build_one("contracts", work)  # the first builds fetch what the others share
     with ProcessPoolExecutor(min(4, os.cpu_count())) as pool:
         for job in [pool.submit(build_one, name, work) for name in CIRCUITS]:
             job.result()
