@@ -59,7 +59,7 @@ class Prover:
     """Makes the calldata of a proof. Times are for one process that starts from the files."""
     def __init__(self, work):
         from garaga.starknet.groth16_contract_generator.calldata import groth16_calldata_from_vk_and_proof
-        from garaga.starknet.groth16_contract_generator.parsing_types import Groth16Proof, Groth16VerifyingKey
+        from garaga.starknet.groth16_contract_generator.parsing_utils import Groth16Proof, Groth16VerifyingKey
         self.work, self.encode, self.proof, self.key = (
             work, groth16_calldata_from_vk_and_proof, Groth16Proof, Groth16VerifyingKey)
 
@@ -76,8 +76,8 @@ class Prover:
                                     cwd=folder)
         proof = json.loads((folder / "proof.json").read_text())
         (folder / "proof.json").write_text(json.dumps({**proof, "curve": "bn128"}))
-        data = self.encode(self.key.from_json(folder / "keys/vk.json"),
-                           self.proof.from_json(folder / "proof.json", folder / "public.json"))
+        data = self.encode(self.key.from_json(str(folder / "keys/vk.json")),
+                           self.proof.from_json(str(folder / "proof.json"), str(folder / "public.json")))
         return data, dict(circuit=name, witness_seconds=witness, proof_seconds=native, proof_felts=len(data))
 
 
