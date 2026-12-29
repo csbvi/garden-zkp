@@ -6,8 +6,9 @@ include "note.circom";
 // node and the amount.
 //
 // D is the depth of every tree and STEP the days in an epoch. The owner's Zone
-// can change once between the note's epoch and now. A longer history takes more
-// than one claim.
+// can change once between the note's epoch and now. With more changes the owner
+// first refreshes the position: the same proof for an amount of 0, where `now`
+// is an older record that the contract knows.
 template Claim(D, STEP) {
     signal input point;
     signal output digest;
@@ -17,7 +18,7 @@ template Claim(D, STEP) {
     signal input noteRoot;
     signal input savedRoot;
     signal input zoneRoot;
-    signal input now[4]; // what the contract saved last for this node
+    signal input now[4]; // what the contract saved for this node
     signal input amount;
     signal input burned; // LP for the amount, computed by the contract
     signal input destination;

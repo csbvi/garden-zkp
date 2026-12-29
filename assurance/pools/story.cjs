@@ -3,7 +3,7 @@
 //     node story.cjs CONTEXT MEMO > STORY
 // The points of the proofs, the awards' roots and the memo are missing. They need
 // Starknet's own hash, so measure.py adds them. MEMO is the hash of the memo.
-const { Pool, World, ALWAYS, cash, inner, leafOf, open, right, stake } = require("../../circuits/test/pools.cjs");
+const { Pool, World, ALWAYS, cash, inner, leafOf, open, reach, right, stake } = require("../../circuits/test/pools.cjs");
 const { dice } = require("../../circuits/test/story.cjs");
 
 const { field, below } = dice("one member");
@@ -100,6 +100,20 @@ const rest = claim("claim to a wallet", sent.note, 60n, WALLET, [
 ]);
 append(0, "add 1 note");
 week([["sixth week", [main]]]);
-claim("claim to private cash", rest, 100n, 0n);
+const second = claim("claim to private cash", rest, 100n, 0n);
+
+// Two changes of Zone without a claim between them.
+member.lines[1].until = 7n;
+member.lines.push({ zone: 1, from: 7n, until: 8n }, { zone: 3, from: 8n, until: ALWAYS });
+append(0, "add 2 more notes");
+for (const name of ["seventh week", "eighth week", "ninth week"]) week([[name, [main]]]);
+append(1, "add 4 records");
+const end = reach(member, second, main), carried = world.claim(member, second, main, 0n, 0n, memo, 0n, end);
+step("refresh", [{ f: "refresh", record: carried.record, at: world.records.line.indexOf(leafOf(carried.record)) + 1,
+    roots: [carried.input.noteRoot, carried.input.savedRoot], marker: carried.mark, notes: carried.made }],
+{ proof: proof("pool_claim", carried.words, carried.input), again: "spent" });
+world.notes.add(carried.made[0]);
+append(0, "add the refreshed note");
+claim("last claim", carried.rest, 100n, WALLET);
 
 console.log(JSON.stringify({ steps }, (_, x) => typeof x === "bigint" ? `0x${x.toString(16)}` : x));

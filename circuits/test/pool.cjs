@@ -6,13 +6,13 @@ const { join } = require("node:path");
 const { built, calculator } = require("./build.cjs");
 const { dice } = require("./story.cjs");
 const { pool: sizes } = require("../sizes.cjs");
-const { ALWAYS, DAYS, Pool, World, cash, leafOf, open, right } = require("./pools.cjs");
+const { ALWAYS, DAYS, Pool, World, cash, leafOf, open, reach, right } = require("./pools.cjs");
 
 const [work, seed = "0"] = process.argv.slice(2);
 const { field, below, chance, pick } = dice(`pools ${seed}`);
 const G = 10n ** 6n, FINE = 1n << 320n;
 const size = () => 10n ** BigInt(6 + Number(below(5))) * (1n + below(9n)) + below(G);
-let proofs = 0, refused = 0;
+let proofs = 0, refused = 0, refreshed = 0;
 const fail = text => { throw new Error(text); };
 
 async function good(circuit, words, input, what) {
@@ -93,10 +93,19 @@ async function history(circuits, epochs) {
         }
         if (chance(30)) pool.order(size());
         roll();
+        if (!chance(20) && e + 1 < epochs) continue;
+        for (let end; (end = reach(member, note, pool)) < pool.epoch;) {
+            world.zones([other, member]);
+            await add(world.records, records);
+            await add(world.notes, notes);
+            const now = world.claim(member, note, pool, 0n, 0n, field(), field(), end);
+            await good(claim, now.words, now.input, "a refresh");
+            await bad(claim, with_(now.input, x => { x.amount = 1n << 63n; }), "a refresh that pays");
+            world.notes.add(now.made[0]);
+            note = now.rest;
+            refreshed++;
+        }
         const view = right(member, note, pool);
-        const changes = member.lines.filter(l => l.from > note.epoch && l.from < BigInt(pool.epoch)).length;
-        if (changes < 1 && !chance(15) && e + 1 < epochs) continue;
-        if (changes > 1) fail("two changes without a claim");
         const free = live.worth - live.locked;
         if (view.free * FINE > free) fail("a member is overpaid");
         if (free - view.free * FINE > 1000n * FINE) fail("a member is far below the exact right");
@@ -158,7 +167,7 @@ async function history(circuits, epochs) {
     for (const end = Date.now() + 40000; !runs || Date.now() < end; runs++) {
         claims += await history({ stake, claim, notes, records }, 4 + Number(below(16)));
     }
-    console.log(`${runs} histories with ${claims} claims: ${proofs} inputs accepted, ${refused} broken ones refused`);
+    console.log(`${runs} histories with ${claims} claims and ${refreshed} refreshes: ${proofs} inputs accepted, ${refused} broken ones refused`);
 })().catch(error => {
     console.error(error);
     process.exit(1);

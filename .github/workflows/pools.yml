@@ -71,8 +71,9 @@ jobs:
       - run: bash scripts/ci-tools.sh cairo
       - run: bash operator/daily/tools.sh "$RUNNER_TEMP/bin"
       - run: python -m pip install 'garaga==2.0.0'
-      - run: scarb fmt --check
-        working-directory: assurance/pools/contract
       - run: python3 -Bu assurance/pools/measure.py "$RUNNER_TEMP/work"
+      - if: failure()
+        run: tail -n 50 "$RUNNER_TEMP/work/devnet.log"
       - if: always()
-        run: tail -n 50 "$RUNNER_TEMP/work/devnet.log" || true
+        run: scarb fmt --check && cat Scarb.lock && git diff --exit-code -- Scarb.lock
+        working-directory: assurance/pools/contract

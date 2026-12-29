@@ -52,6 +52,18 @@ pub trait IPools<T> {
         memo: Span<felt252>,
         proof: Span<felt252>,
     );
+    /// A member carries a position to an older week, after more changes of Zone than one claim can
+    /// follow. `at` is the number of that week's record in the line.
+    fn refresh(
+        ref self: T,
+        record: [u256; 5],
+        at: u64,
+        roots: [u256; 2],
+        marker: u256,
+        notes: [u256; 2],
+        memo: Span<felt252>,
+        proof: Span<felt252>,
+    );
     fn context(self: @T) -> felt252;
     fn node(self: @T, node: u32) -> (Node, Saved);
     fn tree(self: @T, tree: u8) -> Tree;
@@ -174,9 +186,7 @@ pub mod Pools {
         fn add(ref self: ContractState, node: u32, zone: u8) {
             assert(get_caller_address() == self.issuer.read(), 'issuer');
             assert(node != 0 && zone < 4 && self.saved.read(node).node == 0, 'node');
-            let empty = Node {
-                zone, g: 0, held: 0, waiting: 0, fees: 0, lp: 0, own: 0, locked: 0,
-            };
+            let empty = Node { zone, g: 0, held: 0, waiting: 0, fees: 0, lp: 0, own: 0, locked: 0 };
             self.nodes.write(node, empty);
             let runs = (0, 0, 0, 0);
             let epoch = self.now();
@@ -231,11 +241,7 @@ pub mod Pools {
         }
 
         fn append(
-            ref self: ContractState,
-            tree: u8,
-            root: u256,
-            words: Span<u256>,
-            proof: Span<felt252>,
+            ref self: ContractState, tree: u8, root: u256, words: Span<u256>, proof: Span<felt252>,
         ) {
             let mut state = self.trees.read(tree);
             let (width, size) = if tree == NOTES {
@@ -263,9 +269,7 @@ pub mod Pools {
             self.note(pair(inner, amount.into()), memo);
         }
 
-        fn open(
-            ref self: ContractState, node: u32, amount: u64, inner: u256, memo: Span<felt252>,
-        ) {
+        fn open(ref self: ContractState, node: u32, amount: u64, inner: u256, memo: Span<felt252>) {
             self.receive(amount);
             let (epoch, net) = self.enter(node, amount);
             let entry: u256 = net.into()
@@ -311,10 +315,6 @@ pub mod Pools {
             memo: Span<felt252>,
             proof: Span<felt252>,
         ) {
-            let [note_root, saved_root] = roots;
-            assert(self.roots.read((NOTES, note_root)), 'root');
-            assert(self.roots.read((RECORDS, saved_root)), 'root');
-            self.spend(marker);
             let saved = self.saved.read(node);
             assert(saved.epoch == self.now() && amount != 0, 'roll the node');
             let burned = saved.burned(amount);
@@ -322,24 +322,11 @@ pub mod Pools {
             state.g -= amount;
             state.lp -= burned;
             self.nodes.write(node, state);
-            let [rest, cash] = notes;
-            let mut words = array![
-                self.context.read().into(), note_root, saved_root, self.zones.read(),
-            ];
-            words.append_span(saved.words().span());
-            words
-                .append_span(
-                    array![
-                        amount.into(), burned.into(), marker, rest, cash, destination.into(),
-                        poseidon_hash_span(memo).into(),
-                    ]
-                        .span(),
-                );
-            self.check(CLAIM, words.span(), proof);
+            let what = [amount.into(), burned.into(), destination.into()];
+            self.reposition(saved.words().span(), what, roots, marker, notes, memo, proof);
             self.emit(Moved { marker, node, epoch: saved.epoch, amount });
-            self.note(rest, memo);
             if destination == 0 {
-                self.note(cash, array![].span());
+                self.note(*notes.span()[1], array![].span());
             } else {
                 self.covered();
                 self.owed.write(self.owed.read() - amount);
@@ -348,6 +335,22 @@ pub mod Pools {
                 let token = IERC20Dispatcher { contract_address: self.token.read() };
                 assert(token.transfer(to, amount.into()), 'transfer');
             }
+        }
+
+        fn refresh(
+            ref self: ContractState,
+            record: [u256; 5],
+            at: u64,
+            roots: [u256; 2],
+            marker: u256,
+            notes: [u256; 2],
+            memo: Span<felt252>,
+            proof: Span<felt252>,
+        ) {
+            assert(at != 0 && at <= self.trees.read(RECORDS).waiting, 'record');
+            let before = self.lines.read((RECORDS, at - 1));
+            assert(follow(before, record.span()) == self.lines.read((RECORDS, at)), 'record');
+            self.reposition(record.span().slice(0, 4), [0, 0, 0], roots, marker, notes, memo, proof);
         }
 
         fn context(self: @ContractState) -> felt252 {
@@ -378,9 +381,7 @@ pub mod Pools {
         }
         fn covered(self: @ContractState) {
             let token = IERC20Dispatcher { contract_address: self.token.read() };
-            assert(
-                token.balance_of(get_contract_address()) >= self.owed.read().into(), 'deficit',
-            );
+            assert(token.balance_of(get_contract_address()) >= self.owed.read().into(), 'deficit');
         }
         fn receive(ref self: ContractState, amount: u64) {
             assert(amount != 0, 'amount');
@@ -402,6 +403,35 @@ pub mod Pools {
             state.fees += fee;
             self.nodes.write(node, state);
             (saved.epoch + 1, amount - fee)
+        }
+        /// Replaces a member's note by a position at the given record. `what` is the amount, the LP
+        /// for it and the destination.
+        fn reposition(
+            ref self: ContractState,
+            record: Span<u256>,
+            what: [u256; 3],
+            roots: [u256; 2],
+            marker: u256,
+            notes: [u256; 2],
+            memo: Span<felt252>,
+            proof: Span<felt252>,
+        ) {
+            let [note_root, saved_root] = roots;
+            assert(self.roots.read((NOTES, note_root)), 'root');
+            assert(self.roots.read((RECORDS, saved_root)), 'root');
+            self.spend(marker);
+            let [amount, burned, destination] = what;
+            let [rest, cash] = notes;
+            let mut words = array![
+                self.context.read().into(), note_root, saved_root, self.zones.read(),
+            ];
+            words.append_span(record);
+            let more = array![
+                amount, burned, marker, rest, cash, destination, poseidon_hash_span(memo).into(),
+            ];
+            words.append_span(more.span());
+            self.check(CLAIM, words.span(), proof);
+            self.note(rest, memo);
         }
         fn spend(ref self: ContractState, marker: u256) {
             assert(marker < MODULUS && !self.spent.read(marker), 'spent');

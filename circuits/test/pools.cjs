@@ -118,8 +118,11 @@ class Pool {
 
 // Trees of the depth of the circuits. A batch starts at the next whole subtree.
 class Leaves {
-    constructor(bits) { Object.assign(this, { size: 2 ** bits, bits, leaves: [], waiting: [] }); }
-    add(leaf, record = [leaf]) { this.waiting.push({ leaf, record }); }
+    constructor(bits) { Object.assign(this, { size: 2 ** bits, bits, leaves: [], waiting: [], line: [] }); }
+    add(leaf, record = [leaf]) {
+        this.waiting.push({ leaf, record });
+        this.line.push(leaf);
+    }
     get nodes() { return this.cache ??= tree(this.leaves, sizes.D); }
     get root() { return this.nodes.at(-1)[0] ?? 0n; }
     has(leaf) { return this.leaves.includes(leaf); }
@@ -140,8 +143,14 @@ class Leaves {
     }
 }
 
-// What a member may take now, and the history that shows it.
-function right(member, note, pool) {
+// The end of the longest history one proof can follow: past one change of Zone.
+function reach(member, note, pool) {
+    const later = member.lines.filter(l => l.from > note.epoch && l.from < BigInt(pool.epoch));
+    return later.length > 1 ? Number(later[1].from) : pool.epoch;
+}
+
+// What a member may take at an epoch, and the history that shows it.
+function right(member, note, pool, end = pool.epoch) {
     const lines = member.lines, n = { ...note };
     if (note.net !== undefined) {
         const [totals, supply, a, b, last] = pool.records.find(r => (r[0] >> 128n & ALWAYS) === note.epoch);
@@ -149,22 +158,22 @@ function right(member, note, pool) {
         n.locked = note.net + shift(n.lp * last);
         n.runs = [a, b];
     }
-    const today = BigInt(pool.epoch);
+    const today = BigInt(end);
     const first = lines.find(l => l.from <= n.epoch && n.epoch < l.until) ?? lines.at(-1);
     const second = first.until < today ? lines[lines.indexOf(first) + 1] : first;
     const change = first.until < today ? first.until : today;
     const part = (runs, z) => runs[z >> 1] >> (z & 1 ? 112n : 0n) & (1n << 112n) - 1n;
     const at = epoch => pool.records.find(r => (r[0] >> 128n & ALWAYS) === epoch);
     let from = n.epoch, runs = n.runs, locked = n.locked;
-    for (const [line, end] of [[first, change], [second, today]]) {
-        const z = line.zone, epochs = Number(end - from), after = at(end).slice(2, 4);
+    for (const [line, to] of [[first, change], [second, today]]) {
+        const z = line.zone, epochs = Number(to - from), after = at(to).slice(2, 4);
         const faded = part(runs, z) * keep(z, epochs, false) / ONE, now = part(after, z);
         locked = shift(locked * keep(z, epochs, true)) + shift(n.lp * (now > faded ? now - faded : 0n));
-        [from, runs] = [end, after];
+        [from, runs] = [to, after];
     }
-    const worth = n.lp * pool.saved.g / pool.saved.lp;
+    const last = at(today), worth = n.lp * (last[0] & (1n << 64n) - 1n) / (last[1] & ONE - 1n);
     return { lp: n.lp, locked, free: worth > locked ? worth - locked : 0n, lines: [first, second],
-        middle: change < today ? at(change) : null, reaches: second.until >= today };
+        middle: change < today ? at(change) : null };
 }
 
 // The world of one test: a contract, its trees and the issuer's list of Zones.
@@ -188,18 +197,19 @@ class World {
         return { input, marks, made, change: { salt, amount: left }, note: { salt, epoch, net },
             words: [this.context, input.root, node, epoch, paid, net, ...marks, ...made, memo] };
     }
-    claim(member, note, pool, amount, destination, memo, point) {
+    // An `end` before the latest epoch makes a refresh, for an amount of 0.
+    claim(member, note, pool, amount, destination, memo, point, end = pool.epoch) {
         const { secret } = member, node = BigInt(pool.node), staked = note.net !== undefined;
-        const now = pool.record.slice(0, 4), today = BigInt(pool.epoch), { lp, locked, lines, middle } =
-            right(member, note, pool);
+        const today = BigInt(end), record = pool.records.find(r => (r[0] >> 128n & ALWAYS) === today);
+        const now = record.slice(0, 4), { lp, locked, lines, middle } = right(member, note, pool, end);
         const old = staked ? stake(secret, note.salt, note.net, note.epoch, node) :
             position(secret, note.salt, node, note);
-        const mark = marker(secret, old), salt = next(secret, mark), burned = pool.burned(amount);
+        const mark = marker(secret, old), salt = next(secret, mark), burned = amount ? pool.burned(amount) : 0n;
         const rest = { salt, epoch: today, lp: lp - burned, locked, runs: now.slice(2) };
         const first = staked ? pool.records.find(r => (r[0] >> 128n & ALWAYS) === note.epoch) : [1n << 64n, 0n, 0n, 0n, 0n];
         const made = [rest.lp < 0n ? 0n : position(secret, salt, node, rest), cash(secret, salt, amount)];
         const there = this.notes.path(old), one = this.records.path(leafOf(first));
-        const other = this.records.path(leafOf(middle ?? pool.record));
+        const other = this.records.path(leafOf(middle ?? record));
         const rows = lines.map(line => this.lines.path(lineOf({ secret, ...line })));
         const input = { point, context: this.context, noteRoot: this.notes.root, savedRoot: this.records.root,
             zoneRoot: this.lines.root, now, amount, burned, destination, memo, secret, staked: BigInt(staked),
@@ -209,9 +219,9 @@ class World {
             changed: BigInt(middle !== null), middle: middle ?? [...now, 0n], middlePlace: other.place,
             middleSiblings: other.siblings, zone: lines.map(l => BigInt(l.zone + 1)), from: lines.map(l => l.from),
             until: lines.map(l => l.until), zonePlace: rows.map(r => r.place), zoneSiblings: rows.map(r => r.siblings) };
-        return { input, mark, made, rest, cash: { salt, amount }, words: [this.context, input.noteRoot, input.savedRoot,
+        return { input, mark, made, rest, record, cash: { salt, amount }, words: [this.context, input.noteRoot, input.savedRoot,
             input.zoneRoot, ...now, amount, burned, mark, ...made, destination, memo] };
     }
 }
 
-module.exports = { ALWAYS, DAYS, ONE, STEP, UNIT, WEEK, Pool, World, cash, inner, leafOf, open, right, stake, subject };
+module.exports = { ALWAYS, DAYS, ONE, STEP, UNIT, WEEK, Pool, World, cash, inner, leafOf, open, reach, right, stake, subject };

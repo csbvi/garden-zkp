@@ -198,11 +198,13 @@ async def play(work):
         elif f in ("deposit", "open"):
             data = [*(get("node") if f == "open" else []), *get("amount"), *halves(number(call["inner"])), *memo]
         else:
-            pairs = [*(call["roots"] if f == "claim" else []), *(call["markers"] if f == "stake" else [call["marker"]]),
+            pairs = [*(call["roots"] if f != "stake" else []), *(call["markers"] if f == "stake" else [call["marker"]]),
                      *call["notes"]]
             if f == "stake":
                 pairs.insert(0, call["root"])
-            data = [*get("node", "amount"), *(half for x in pairs for half in halves(number(x))),
+            first = get("node", "amount") if f != "refresh" else [
+                *(half for x in call["record"] for half in halves(number(x))), *get("at")]
+            data = [*first, *(half for x in pairs for half in halves(number(x))),
                     *(get("destination") if f == "claim" else []), *memo, *proof]
         return Call(pools, get_selector_from_name(f), data)
 
@@ -241,7 +243,8 @@ async def play(work):
                          calldata=sum(len(call.calldata) for call in calls), **more))
         prove.report(**rows[-1])
     paid, _ = await client.call_contract(Call(token, get_selector_from_name("balance_of"), [0x5AFE]))
-    claimed = next(number(step["calls"][0]["amount"]) for step in steps if step["name"] == "claim to a wallet")
+    claimed = sum(number(call["amount"]) for step in steps for call in step["calls"]
+                  if call["f"] == "claim" and number(call["destination"]))
     if paid != claimed:
         raise SystemExit("the wallet received another amount")
     (work / "results.json").write_text(json.dumps(rows, indent=1))
