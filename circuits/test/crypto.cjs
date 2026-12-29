@@ -97,5 +97,5 @@ function verify(signer, message, [x, y, S]) {
     return left[0] === right[0] && left[1] === right[1];
 }
 
-module.exports = { FIELD, ORDER, P, H, W, pack, pack64, tree, rootOf, pathOf, depth, point, sign, verify,
+module.exports = { FIELD, ORDER, poseidon, P, H, W, pack, pack64, tree, rootOf, pathOf, depth, point, sign, verify,
     shared: mulPointEscalar, encrypt: poseidonEncrypt, tag, profile };
