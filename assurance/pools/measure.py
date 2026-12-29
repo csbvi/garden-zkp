@@ -142,7 +142,7 @@ async def play(work, account_age, timed):
     from starknet_py.hash.hash_method import HashMethod
     from starknet_py.hash.selector import get_selector_from_name
     from starknet_py.net.account.account import Account
-    from starknet_py.net.client_models import Call
+    from starknet_py.net.client_models import Call, ResourceBounds, ResourceBoundsMapping
     from starknet_py.net.full_node_client import FullNodeClient
     from starknet_py.net.models import StarknetChainId
     from starknet_py.net.signer.stark_curve_signer import KeyPair
@@ -153,12 +153,25 @@ async def play(work, account_age, timed):
     account = Account(address=given["address"], client=client, chain=StarknetChainId.SEPOLIA,
                       key_pair=KeyPair.from_private_key(int(given["private_key"], 16)))
 
+    # A new account takes the gas limits of an estimate literally, and the client would set them to 0.
+    wide = ResourceBoundsMapping(l1_gas=ResourceBounds(10**9, 0), l1_data_gas=ResourceBounds(10**9, 0),
+                                 l2_gas=ResourceBounds(20 * 10**9, 0))
+
+    async def limits(transaction):
+        return (await account.estimate_fee(transaction)).to_resource_bounds(1.1, 2)
+
+    async def execute(calls):
+        made = await account.sign_invoke_v3(calls, resource_bounds=wide)
+        return await account.execute_v3(calls, resource_bounds=await limits(made))
+
     async def declare(path):
         # The client cannot read a negative number in a hint. Hints are not part of the class hash.
         casm = {**json.loads(Path(f"{path}.casm.json").read_text()), "hints": []}
         compiled = compute_casm_class_hash(create_casm_class(json.dumps(casm)), HashMethod.BLAKE2S)
-        made = await account.sign_declare_v3(Path(f"{path}.sierra.json").read_text(), compiled, auto_estimate=True)
-        made.contract_class.contract_class_version = version(json.loads(Path(f"{path}.sierra.json").read_text()))
+        text = Path(f"{path}.sierra.json").read_text()
+        made = await account.sign_declare_v3(text, compiled, resource_bounds=wide)
+        made = await account.sign_declare_v3(text, compiled, resource_bounds=await limits(made))
+        made.contract_class.contract_class_version = version(json.loads(text))
         sent = await client.declare(made)
         await client.wait_for_tx(sent.transaction_hash, check_interval=0.1)
         return sent.class_hash
@@ -170,7 +183,7 @@ async def play(work, account_age, timed):
         return made.address
 
     async def send(calls):
-        sent = await account.execute_v3(calls, auto_estimate=True)
+        sent = await execute(calls)
         await client.wait_for_tx(sent.transaction_hash, check_interval=0.1)
         return (await client.get_transaction_receipt(sent.transaction_hash)).execution_resources
 
@@ -223,7 +236,7 @@ async def play(work, account_age, timed):
 
     async def refused(call, proof, error):
         try:
-            await account.execute_v3([words(call, proof)], auto_estimate=True)
+            await execute([words(call, proof)])
         except Exception as problem:  # the network's answer carries the contract's message
             if error in str(problem) or error.encode().hex() in str(problem):
                 return
